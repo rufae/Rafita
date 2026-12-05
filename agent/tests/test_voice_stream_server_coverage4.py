@@ -233,6 +233,8 @@ def test_test_tts_reports_missing_voice(client, monkeypatch):
     monkeypatch.setattr("src.utils.tts_manager.text_to_speech", fake_tts)
     response = client.get("/call/test_tts?token=secreto123")
     assert response.status_code == 500
+    # M3: el detalle no filtra el error interno (solo el log)
+    assert "sin piper" not in response.text
     assert "Piper" in response.json()["reason"]
 
 
@@ -260,7 +262,7 @@ def test_test_tts_reports_exception(client, monkeypatch):
     monkeypatch.setattr("src.utils.tts_manager.text_to_speech", fake_tts)
     response = client.get("/call/test_tts?token=secreto123")
     assert response.status_code == 500
-    assert "sin piper" in response.json()["reason"]
+    assert "conversion failed" in response.text
 
 
 # ---------------------------------------------------------------------------

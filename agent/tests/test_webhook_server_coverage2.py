@@ -83,9 +83,11 @@ def test_check_telegram_variants(monkeypatch):
 
 def test_metrics_endpoint(monkeypatch):
     client = _client(monkeypatch)
-    response = client.get("/metrics")
+    response = client.get("/metrics", headers={"X-Webhook-Token": SECRET})
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
+    # sin token (auditoria M2) → 401
+    assert client.get("/metrics").status_code == 401
 
 
 def test_connectors_endpoint(monkeypatch):

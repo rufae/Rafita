@@ -102,13 +102,54 @@ def _user_public(user: dict[str, Any]) -> dict[str, Any]:
 # ---------- auth ----------
 
 
+# Auditoria M1 (2026-12): fuerza bruta contra /api/auth/login — 10 fallos
+# por email en 15 min -> 429, y el password se valida SIEMPRE contra un hash
+# (aunque el usuario no exista) para no permitir enumerar emails por timing.
+_LOGIN_FALLOS: dict[str, list[float]] = {}
+_LOGIN_VENTANA_S = 900
+_LOGIN_MAX = 10
+_HASH_DUMMY = ""
+
+
+def _login_hash_dummy() -> str:
+    global _HASH_DUMMY
+    if not _HASH_DUMMY:
+        import secrets as _secrets
+
+        from src.utils.web_auth import hash_password as _hp
+
+        _HASH_DUMMY = _hp(_secrets.token_hex(16))
+    return _HASH_DUMMY
+
+
+def _login_bloqueado(email: str) -> bool:
+    import time as _time
+
+    ahora = _time.time()
+    ts = [t for t in _LOGIN_FALLOS.get(email, []) if ahora - t < _LOGIN_VENTANA_S]
+    _LOGIN_FALLOS[email] = ts
+    return len(ts) >= _LOGIN_MAX
+
+
+def _login_registra_fallo(email: str) -> None:
+    import time as _time
+
+    if len(_LOGIN_FALLOS) > 1000:
+        _LOGIN_FALLOS.clear()
+    _LOGIN_FALLOS.setdefault(email, []).append(_time.time())
+
+
 @router.post("/auth/login")
 async def auth_login(request: Request):
     body = await request.json()
     email = str(body.get("email", "")).strip().lower()
     password = str(body.get("password", ""))
+    if _login_bloqueado(email):
+        raise HTTPException(status_code=429, detail="Demasiados intentos. Espera unos minutos.")
     user = await db.get_web_user_by_email(email)
-    if not user or not verify_password(password, user.get("password_hash", "")):
+    objetivo = user.get("password_hash", "") if user else _login_hash_dummy()
+    if not user or not verify_password(password, objetivo):
+        _login_registra_fallo(email)
         raise HTTPException(status_code=401, detail="Email o contraseña incorrectos")
     if not (settings.web_auth_secret or "").strip():
         raise HTTPException(status_code=503, detail="Login web deshabilitado (WEB_AUTH_SECRET)")

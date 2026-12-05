@@ -360,9 +360,12 @@ async def test_tts(request: Request):
         return JSONResponse(
             status_code=500, content={"status": "error", "reason": "converted file not found"}
         )
-    except Exception as e:
+    except Exception:
         logger.exception("VoiceStream test_tts error")
-        return JSONResponse(status_code=500, content={"status": "error", "reason": str(e)})
+        return JSONResponse(
+            status_code=500,
+            content={"status": "error", "reason": "conversion failed; see server logs"},
+        )
     finally:
         cleanup_tts_dir(wav)
 

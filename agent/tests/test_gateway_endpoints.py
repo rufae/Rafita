@@ -458,7 +458,7 @@ async def test_ready_verde_con_dependencias_parcheadas(secreto, monkeypatch):
     monkeypatch.setattr(webhook_server, "_check_vault", lambda: ok)
     monkeypatch.setattr(webhook_server, "_check_telegram", lambda: ok)
 
-    resp = await webhook_server.readiness()
+    resp = await webhook_server.readiness(_Req(headers={"X-Webhook-Token": SECRET}))
     if hasattr(resp, "body"):  # JSONResponse
         data = json.loads(resp.body)
         assert resp.status_code == 200

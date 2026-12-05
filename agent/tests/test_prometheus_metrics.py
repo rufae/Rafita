@@ -118,11 +118,17 @@ def cliente(monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
     monkeypatch.setattr(webhook_server, "_check_ai", check_ia_ok)
     monkeypatch.setattr(webhook_server, "_cache_ia_prom", None)
+    monkeypatch.setattr(webhook_server, "_webhook_secret", "s3prom")
     return TestClient(webhook_server.app)
 
 
+def test_metrics_sin_token_401(cliente: TestClient) -> None:
+    assert cliente.get("/metrics").status_code == 401
+    assert cliente.get("/metrics.prom").status_code == 401
+
+
 def test_metrics_prom_texto_y_familias_basicas(cliente: TestClient) -> None:
-    resp = cliente.get("/metrics.prom")
+    resp = cliente.get("/metrics.prom", headers={"X-Webhook-Token": "s3prom"})
     assert resp.status_code == 200
     assert resp.headers["content-type"].startswith("text/plain")
     texto = resp.text
@@ -147,8 +153,8 @@ def test_metrics_prom_cachea_el_health_check(
 
     monkeypatch.setattr(webhook_server, "_check_ai", check_lento)
     monkeypatch.setattr(webhook_server, "_cache_ia_prom", None)
-    assert cliente.get("/metrics.prom").status_code == 200
-    assert cliente.get("/metrics.prom").status_code == 200
+    assert cliente.get("/metrics.prom", headers={"X-Webhook-Token": "s3prom"}).status_code == 200
+    assert cliente.get("/metrics.prom", headers={"X-Webhook-Token": "s3prom"}).status_code == 200
     assert llamadas["n"] == 1  # TTL de 30 s: dos scrapes, un solo chequeo
 
 
@@ -160,7 +166,7 @@ def test_metrics_prom_estado_degradado_sigue_up(
 
     monkeypatch.setattr(webhook_server, "_check_ai", check_degraded)
     monkeypatch.setattr(webhook_server, "_cache_ia_prom", None)
-    texto = cliente.get("/metrics.prom").text
+    texto = cliente.get("/metrics.prom", headers={"X-Webhook-Token": "s3prom"}).text
     assert 'rafita_ai_up{provider="ollama"} 1' in texto  # degradado sigue respondiendo
     assert 'rafita_ai_health_status{status="degraded"} 1' in texto
     assert "rafita_ai_model_available" not in texto  # sin modelo en el payload: no se emite
@@ -174,7 +180,7 @@ def test_metrics_prom_health_que_revienta_no_tumba_el_endpoint(
 
     monkeypatch.setattr(webhook_server, "_check_ai", check_roto)
     monkeypatch.setattr(webhook_server, "_cache_ia_prom", None)
-    resp = cliente.get("/metrics.prom")
+    resp = cliente.get("/metrics.prom", headers={"X-Webhook-Token": "s3prom"})
     assert resp.status_code == 200
     # Estado desconocido por excepción: degradado a unhealthy y ai_up 0.
     assert 'rafita_ai_up{provider="unknown"} 0' in resp.text
@@ -182,7 +188,7 @@ def test_metrics_prom_health_que_revienta_no_tumba_el_endpoint(
 
 
 def test_metrics_json_sigue_retrocompatible(cliente: TestClient) -> None:
-    resp = cliente.get("/metrics")
+    resp = cliente.get("/metrics", headers={"X-Webhook-Token": "s3prom"})
     assert resp.status_code == 200
     datos = resp.json()
     assert isinstance(datos, dict)

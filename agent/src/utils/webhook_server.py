@@ -316,8 +316,17 @@ def _check_telegram() -> dict[str, Any]:
 _NOT_READY_STATES = {"unhealthy", "error", "uninitialized", "unknown"}
 
 
+def _token_valido(request: Request) -> bool:
+    """True si X-Webhook-Token es correcto (sin lanzar)."""
+    try:
+        _check_webhook_token(request)
+        return True
+    except HTTPException:
+        return False
+
+
 @app.get("/ready")
-async def readiness():
+async def readiness(request: Request):
     """Readiness: distinguishes process liveness from service readiness (3.3).
 
     - `ready` (HTTP 200): every dependency is ok.
@@ -340,6 +349,12 @@ async def readiness():
     else:
         overall = "degraded"
     ready = overall != "not_ready"
+    # Auditoria M2: sin token (p. ej. el healthcheck de Docker, que solo
+    # mira el status code) se devuelve SOLO el resumen — el detalle
+    # interno (modelo, vault, estado de Telegram) exige X-Webhook-Token.
+    if not _token_valido(request):
+        payload = {"status": overall, "ready": ready, "timestamp": time.time()}
+        return JSONResponse(status_code=200 if ready else 503, content=payload)
     payload = {
         "status": overall,
         "ready": ready,
@@ -350,7 +365,8 @@ async def readiness():
 
 
 @app.get("/metrics")
-async def get_metrics():
+async def get_metrics(request: Request):
+    _check_webhook_token(request)  # auditoria M2: telemetría interna
     from src.utils.telemetry import metrics as tm
 
     return {
@@ -391,7 +407,8 @@ async def _estado_ia_prom() -> dict[str, Any]:
 
 
 @app.get("/metrics.prom")
-async def get_metrics_prom() -> Response:
+async def get_metrics_prom(request: Request) -> Response:
+    _check_webhook_token(request)  # auditoria M2
     """Exposition format de Prometheus (`GET /metrics` sigue devolviendo JSON).
 
     Metricas que salen aqui (ademas de todo lo de `telemetry.snapshot()`):
@@ -518,7 +535,9 @@ async def receive_webhook(source: str, request: Request):
             return {"status": "delivered", "source": source, "chat_id": chat_id}
         except Exception as e:
             logger.error("Webhook delivery failed: %s", e)
-            raise HTTPException(status_code=500, detail=str(e))
+            raise HTTPException(
+                status_code=500, detail="Fallo al entregar el webhook; revisa los logs"
+            )
 
     return {"status": "queued", "source": source}
 
@@ -543,7 +562,10 @@ async def register_connector_endpoint(name: str, request: Request):
         record_id = await connector.register_connector(name, connector_type, credentials, config)
         return {"status": "registered", "name": name, "id": record_id}
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error("register_connector failed: %s", e)
+        raise HTTPException(
+            status_code=500, detail="No se pudo registrar el conector; revisa los logs"
+        )
 
 
 @app.delete("/connector/{name}")

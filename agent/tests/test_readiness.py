@@ -9,9 +9,14 @@ from fastapi.testclient import TestClient
 from src.bot import RafitaBot
 from src.utils import webhook_server
 
+SECRET = "s3ready"
+
 
 @pytest.fixture
-def client():
+def client(monkeypatch):
+    # Auditoria M2: /ready solo detalla con X-Webhook-Token (sin el,
+    # devuelve el resumen que usa el healthcheck de Docker).
+    monkeypatch.setattr(webhook_server, "_webhook_secret", SECRET)
     return TestClient(webhook_server.app)
 
 
@@ -44,9 +49,18 @@ class TestReadyEndpoint:
         monkeypatch.setattr(webhook_server, "_check_vault", vault)
         monkeypatch.setattr(webhook_server, "_check_telegram", telegram)
 
-    def test_ready_when_all_checks_ok(self, client, monkeypatch):
+    def test_sin_token_devuelve_solo_el_resumen(self, client, monkeypatch):
+        """Healthcheck de Docker: status+ready sin exponer el detalle."""
         self._patch(monkeypatch)
         response = client.get("/ready")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["ready"] is True
+        assert "checks" not in body
+
+    def test_ready_when_all_checks_ok(self, client, monkeypatch):
+        self._patch(monkeypatch)
+        response = client.get("/ready", headers={"X-Webhook-Token": SECRET})
         assert response.status_code == 200
         body = response.json()
         assert body["ready"] is True
@@ -55,7 +69,7 @@ class TestReadyEndpoint:
 
     def test_not_ready_when_ai_down(self, client, monkeypatch):
         self._patch(monkeypatch, ai=_down_async)
-        response = client.get("/ready")
+        response = client.get("/ready", headers={"X-Webhook-Token": SECRET})
         assert response.status_code == 503
         body = response.json()
         assert body["ready"] is False
@@ -65,26 +79,26 @@ class TestReadyEndpoint:
 
     def test_not_ready_when_vector_db_down(self, client, monkeypatch):
         self._patch(monkeypatch, vector_db=_down_async)
-        response = client.get("/ready")
+        response = client.get("/ready", headers={"X-Webhook-Token": SECRET})
         assert response.status_code == 503
         assert response.json()["checks"]["vector_db"]["status"] == "unhealthy"
 
     def test_not_ready_when_vault_down(self, client, monkeypatch):
         self._patch(monkeypatch, vault=_down_sync)
-        response = client.get("/ready")
+        response = client.get("/ready", headers={"X-Webhook-Token": SECRET})
         assert response.status_code == 503
         assert response.json()["checks"]["vault"]["status"] == "unhealthy"
 
     def test_not_ready_when_telegram_down(self, client, monkeypatch):
         self._patch(monkeypatch, telegram=_down_sync)
-        response = client.get("/ready")
+        response = client.get("/ready", headers={"X-Webhook-Token": SECRET})
         assert response.status_code == 503
         assert response.json()["checks"]["telegram"]["status"] == "unhealthy"
 
     def test_degraded_ai_keeps_service_ready(self, client, monkeypatch):
         """A not-yet-loaded model is a caveat, not a failure (task 3.3)."""
         self._patch(monkeypatch, ai=_degraded_async)
-        response = client.get("/ready")
+        response = client.get("/ready", headers={"X-Webhook-Token": SECRET})
         assert response.status_code == 200
         body = response.json()
         assert body["status"] == "degraded"
@@ -95,7 +109,7 @@ class TestReadyEndpoint:
             monkeypatch,
             vault=lambda: {"status": "degraded", "detail": "vault is read-only"},
         )
-        response = client.get("/ready")
+        response = client.get("/ready", headers={"X-Webhook-Token": SECRET})
         assert response.status_code == 200
         assert response.json()["status"] == "degraded"
 
@@ -112,7 +126,7 @@ class TestReadyEndpoint:
             vault=_down_sync,
             telegram=_down_sync,
         )
-        assert client.get("/ready").status_code == 503
+        assert client.get("/ready", headers={"X-Webhook-Token": SECRET}).status_code == 503
         assert client.get("/health").status_code == 200
 
 
