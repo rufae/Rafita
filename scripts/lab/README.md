@@ -1,49 +1,54 @@
 # scripts/lab — Automatizaciones del lab
 
-Cinco automatizaciones que vigilan los servidores (Dell) y avisan por
-Telegram. Versionadas aquí; en el Dell viven en
+Catorce automatizaciones que vigilan tus servidores, tu código, tus
+modelos y tu día a día. Versionadas aquí; en el Dell viven en
 `/home/server/proyectos/rafita/scripts/lab/` y se ejecutan por cron.
 
 ## Automatizaciones
 
+### Operación del lab
+
 | # | Script | Cuándo | Qué hace |
 |---|--------|--------|----------|
-| 1 | `barrido-seguridad.sh` | lunes 06:30 | `pip-audit` (4 requirements) + `gitleaks` (4 repos) + `npm audit` (4 paquetes) + puertos contra baseline → informe ✅/❌ |
-| 2 | `verificar-backups.sh` | diario 04:05 | Snapshot de config + BD de Rafita (integridad, edad) + USB. Avisa sólo si hay **ALERTA** |
-| 3 | `state-of-the-lab.sh` | diario 08:00 | Un mensaje: disco, RAM, uptime, Docker, CI de GitHub, certs, backups |
-| 4 | `aviso-login.sh` | cada login SSH | Aviso al instante: quién, desde qué IP, cuándo (requiere `instalar-avisos-login.sh` con sudo) |
-| 6 | `docker-updates.sh` | jueves 09:00 | Imágenes en uso con actualización pendiente (digest local vs Docker Hub). **No actualiza** |
+| 1 | `barrido-seguridad.sh` | lunes 06:30 | `pip-audit` + `gitleaks` + `npm audit` + puertos vs baseline → informe ✅/❌ |
+| 2 | `verificar-backups.sh` | diario 04:05 | Config + BD de Rafita (integridad/edad) + USB. Avisa sólo con ALERTA |
+| 3 | `state-of-the-lab.sh` | diario 08:00 | Disco, RAM, Docker, CI de GitHub, certs, backups — un solo mensaje |
+| 4 | `aviso-login.sh` | cada login SSH | Quién, desde qué IP, cuándo (requiere `instalar-avisos-login.sh`) |
+| 6 | `docker-updates.sh` | jueves 09:00 | Imágenes con update pendiente (digest vs Docker Hub). No actualiza |
+| 7 | `n8n-drift.py` | diario 05:30 | Cambios hechos en la UI de n8n que no están en el repo del git |
 
-Además, el cron de las 04:00 ejecuta `scripts/backup_verify.sh` (backup de
-la BD de Rafita) — antes no estaba instalado.
+### Calidad de IA (arquitecto)
+
+| # | Script | Cuándo | Qué hace |
+|---|--------|--------|----------|
+| 1i | `radar-modelos.py` | lunes 07:15 | Descarga el modelo nuevo del catálogo, lo mide en TU hardware (tok/s, RAM, latencia) +3 canarios de calidad → Telegram. Lo borra después |
+| 2i | `eval-rag.py` | domingo 21:00 | 12 preguntas canario contra el RAG real: score, latencia y DRIFT vs la semana anterior. Detecta regresiones silenciosas de recuperación |
+| 3i | `smoke-rafita.py` | diario 07:45 | ¿Rafita está competente hoy? `/ready` + chat end-to-end real + TTS. Avisa sólo si falla (`--ok` para el resumen verde) |
+| 10 | `radar-ia.py` | diario 07:30 | Novedades de IA de TODO tipo con foco en **tool calls**: HN, arXiv, RSS (OpenAI, HF, Simon Willison, LangChain, Google) + releases → resumen "por qué te importa" con IA local |
+
+### Desarrollo y tu día a día
+
+| # | Script | Cuándo | Qué hace |
+|---|--------|--------|----------|
+| 5 | `deps-ia.py` | martes 10:00 | Resume con IA los PRs de Dependabot de tus10 repos (riesgo, orden de merge) — un solo mensaje en vez de10 pestañas |
+| 6i | `release-train.py` | viernes 17:00 | Commits desde el último tag → propuesta de release con changelog IA. `--publicar <repo>` crea el tag anotado y lo sube por SSH |
+| 8 | `meeting_brief.py` *(en el agente)* | cada30 min |1h antes de cada reunión: contexto (asistentes, últimos correos, notas de la bóveda) a Telegram |
+| 11 | `build_briefing` *(en el agente)* | briefing 08:00 | Ahora abre con **TU TOP 3 DE HOY** (agenda × tareas × correo) |
+
+> La **5** depende de `.github/dependabot.yml` (ya instalado en tus10 repos).
 
 ## Ficheros
 
-- `comun.sh` — librería: localiza el `.env` de Rafita, envía a Telegram, log.
-- `backups.sh` — comprobaciones de backup (compartida por 2 y 3).
-- `puertos-baseline.txt` — puertos esperados (regenerar: `barrido-seguridad.sh`
-  lo crea si no existe; para forzar, bórralo).
-- `instalar-herramientas.sh` — instala `pip-audit` y `gitleaks` **sin sudo**.
-- `instalar-avisos-login.sh` — instala el aviso de login (con sudo).
-
-## Instalación en otro servidor (HP / torre)
-
-```bash
-# herramientas del barrido (sin sudo)
-bash scripts/lab/instalar-herramientas.sh
-
-# aviso de login (sudo; detecta rutas o las pasas)
-sudo bash scripts/lab/instalar-avisos-login.sh [ruta-repo] [ruta-env]
-```
-
-Los crons se montan a mano (ver en el Dell: `crontab -l`).
+- `comun.sh` / `comun.py` — credenciales de Telegram desde el `.env` de Rafita.
+- `backups.sh` — comprobaciones de backup (compartida por la2 y la3).
+- `eval-rag-dataset.json` — preguntas canario del eval RAG (edita a mano).
+- `puertos-baseline.txt` — puertos esperados (lo crea el barrido).
+- `instalar-herramientas.sh` — `pip-audit` + `gitleaks` **sin sudo**.
+- `instalar-sudo.sh` — SSH por claves + fail2ban + python3-venv + node (sudo).
+- `instalar-avisos-login.sh` — aviso de login SSH (sudo).
 
 ## Logs
 
-`~/lab-logs/*.log` en el Dell (rotación a 60 días desde el barrido semanal).
-
-## Requisitos sudo (instalador único del informe)
-
-- `fail2ban` + `PasswordAuthentication no` (SSH)
-- `python3.12-venv` → auditoría Python completa en el barrido
-- `nodejs npm` → `npm audit` en el barrido
+`~/lab-logs/*.log` en el Dell (rotación a60 días desde el barrido semanal).
+Además: `modelos-historial.json` (radar de modelos) y
+`eval-rag-snapshot.json` (baseline del eval RAG).

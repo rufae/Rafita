@@ -1151,6 +1151,10 @@ class GoogleServicesManager:
                 "start": e["start"].get("dateTime", e["start"].get("date")),
                 "end": e["end"].get("dateTime", e["end"].get("date")),
                 "description": e.get("description", ""),
+                "attendees": [
+                    a.get("email", "") for a in (e.get("attendees") or []) if a.get("email")
+                ],
+                "location": e.get("location", ""),
                 "updated": e.get("updated", ""),
             }
             for e in data.get("items", [])

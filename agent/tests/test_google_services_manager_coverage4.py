@@ -198,6 +198,8 @@ async def test_list_calendar_events_supports_all_day(monkeypatch):
         "end": "2026-10-02",
         "updated": "",
         "description": "",
+        "attendees": [],
+        "location": "",
     }
     assert result["events"][1]["title"] == "Sin titulo"
     assert result["events"][1]["start"] == "2026-10-02T10:00:00"

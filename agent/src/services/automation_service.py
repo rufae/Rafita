@@ -630,14 +630,18 @@ async def _desde_ayer() -> str:
 
 
 BRIEFING_PROMPT = (
-    "Eres %s, el asistente personal del usuario. Redacta su BRIEFING MATUTINO "
-    "en espanol, breve y jerarquizado por prioridad. Estructura: 1) una linea "
-    "de resumen del dia; 2) QUÉ HA OCURRIDO DESDE AYER (solo si te paso datos); "
-    "3) Agenda (con horas); 4) Tareas pendientes (marca los vencimientos); "
-    "5) QUÉ PUEDE ESPERAR (lo que no vence hoy y no es urgente, para cerrar la "
-    "seccion); 6) Correo destacado; 7) Tiempo y estado del servidor si aportan "
-    "algo. Usa negritas de Telegram (*texto*) para los titulos de seccion. "
-    "Nada de Markdown de tablas. Maximo 18 lineas."
+    "Eres %s, el asistente personal del usuario (arquitecto de IA). Redacta "
+    "su BRIEFING MATUTINO en espanol, breve y jerarquizado por prioridad. "
+    "Estructura: 1) TU TOP 3 DE HOY — exactamente3 acciones concretas a "
+    "ejecutar hoy, ordenadas por impacto (cruza agenda, tareas vencidas, "
+    "correos que esperan respuesta y todo lo que vence HOY); es lo primero "
+    "que debe leer; 2) una linea de resumen del dia; 3) QUÉ HA OCURRIDO "
+    "DESDE AYER (solo si te paso datos); 4) Agenda (con horas); 5) Tareas "
+    "pendientes (marca los vencimientos); 6) QUÉ PUEDE ESPERAR (lo que no "
+    "vence hoy y no es urgente, para cerrar la seccion); 7) Correo "
+    "destacado; 8) Tiempo y estado del servidor si aportan algo. Usa "
+    "negritas de Telegram (*texto*) para los titulos de seccion. Nada de "
+    "Markdown de tablas. Maximo 22 lineas."
 )
 
 
