@@ -932,9 +932,7 @@ async def test_trigger_n8n_dispatch(monkeypatch):
 
 
 async def test_send_gmail_variants(monkeypatch):
-    missing = await chat_mod._execute_tool(
-        1, "send_gmail", {"to": "", "body": ""}, confirmado=True
-    )
+    missing = await chat_mod._execute_tool(1, "send_gmail", {"to": "", "body": ""}, confirmado=True)
     assert not missing["success"]
     monkeypatch.setattr(chat_mod.google_services, "send_email", _fn({"success": True}))
     ok = await chat_mod._execute_tool(
