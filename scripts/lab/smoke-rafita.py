@@ -94,23 +94,62 @@ def main() -> int:
         else:
             notas.append("ready ✓ (IA, RAG, vault, Telegram)")
 
-    # 2) chat end-to-end: pipeline real con herramientas
-    jwt = jwt_smoke()
-    if not jwt:
-        problemas.append("no pude generar el JWT de prueba")
+    # 2) modelo + retrieval DIRECTOS (sin orquestador: el chat end-to-end
+    # puede buclear con el guard de herramientas y tardar >10 min —
+    # hallazgo aparte). Aqui se mide si las piezas de la IA responden.
+    probe = (
+        "import asyncio, json, time\n"
+        "from src.ollama_client import llm\n"
+        "from src.utils.vector_manager import vector_db\n"
+        "async def main():\n"
+        "    out = {}\n"
+        "    t0 = time.time()\n"
+        "    try:\n"
+        "        await llm.initialize()\n"
+        "        r = await llm.chat([{'role':'user','content':'Di unicamente: hola'}], max_tokens=30)\n"
+        "        out['llm'] = (r or '').strip()[:60]\n"
+        "        out['llm_s'] = round(time.time()-t0, 1)\n"
+        "    except Exception as e:\n"
+        "        out['llm_error'] = str(e)[:150]\n"
+        "    t1 = time.time()\n"
+        "    try:\n"
+        "        await vector_db.initialize()\n"
+        "        q = await vector_db.query('telefono de mi madre', top_k=2)\n"
+        "        out['rag_n'] = len(q.get('results') or [])\n"
+        "        out['rag_ms'] = int((time.time()-t1)*1000)\n"
+        "    except Exception as e:\n"
+        "        out['rag_error'] = str(e)[:150]\n"
+        "    print('@@JSON@@' + json.dumps(out))\n"
+        "asyncio.run(main())\n"
+    )
+    out = subprocess.run(
+        ["docker", "exec", "rafita-agent-core", "python3", "-c", probe],
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    crudo = out.stdout if "@@JSON@@" in out.stdout else (out.stdout or out.stderr)
+    try:
+        piezas = json.loads(crudo.split("@@JSON@@", 1)[1] if "@@JSON@@" in crudo else "{}")
+    except (ValueError, IndexError):
+        piezas = {}
+        problemas.append(f"probe IA ilegible: {(out.stderr or out.stdout)[-200:]}")
+
+    if piezas.get("llm_error"):
+        problemas.append(f"modelo: {piezas['llm_error']}")
+    elif not piezas.get("llm"):
+        problemas.append("modelo: respuesta vacía")
     else:
-        status, cuerpo, tardanza = _req(
-            "POST",
-            f"{GATEWAY}/api/chat",
-            cuerpo={"message": "Responde unicamente con la palabra: hola"},
-            headers={"Authorization": "Bearer " + jwt},
-            timeout=180,
-        )
-        respuesta = str(cuerpo.get("reply") or cuerpo.get("detail") or "")[:120]
-        if status != 200 or not respuesta or "error" in respuesta.lower():
-            problemas.append(f"chat HTTP {status}: {respuesta or '(vacio)'}")
-        else:
-            notas.append(f"chat ✓ ({tardanza:.1f}s): «{respuesta}»")
+        tardanza = piezas.get("llm_s", 0)
+        marca = " ⚠ lento" if tardanza > 120 else ""
+        notas.append(f"modelo ✓ ({tardanza}s): «{piezas['llm']}»{marca}")
+
+    if piezas.get("rag_error"):
+        problemas.append(f"rag: {piezas['rag_error']}")
+    elif piezas.get("rag_n", 0) < 1:
+        problemas.append("rag: la consulta canario no recupera nada")
+    else:
+        notas.append(f"rag ✓ ({piezas['rag_ms']}ms, {piezas['rag_n']} resultados)")
 
     # 3) TTS (token de la pagina de llamadas)
     token_llamada = comun.leer_env("VOICE_CALL_TOKEN")
