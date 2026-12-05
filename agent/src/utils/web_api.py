@@ -140,7 +140,7 @@ async def auth_register(request: Request):
 
 
 @router.get("/auth/me")
-async def auth_me(user: dict[str, Any] = Depends(require_user)):
+async def auth_me(user: dict[str, Any] = Depends(require_admin)):
     return {"user": _user_public(user)}
 
 
@@ -182,12 +182,30 @@ async def auth_google_callback(request: Request, code: str = "", state: str = ""
     return RedirectResponse("/app/#token=%s" % create_token(user))
 
 
+def _email_web_permitido(email: str) -> bool:
+    """Whitelist WEB_ALLOWED_EMAILS (auditoria C2). Vacio = sin altas nuevas."""
+    permitidos = {
+        item.strip().lower()
+        for item in (settings.web_allowed_emails or "").split(",")
+        if item.strip()
+    }
+    return email.strip().lower() in permitidos
+
+
 async def _upsert_google_user(email: str) -> dict[str, Any]:
     """Login o alta del usuario de Google (el primero es admin)."""
     email = email.strip().lower()
     user = await db.get_web_user_by_email(email)
     if user:
         return user
+    # Alta nueva: sólo emails de la whitelist (auditoria C2). Sin lista
+    # configurada no se crea NADIE nuevo (fail-closed).
+    if not _email_web_permitido(email):
+        logger.warning("Web: login Google rechazado (no whitelist): %s", email)
+        raise HTTPException(
+            status_code=403,
+            detail="Cuenta no autorizada. Anade tu email a WEB_ALLOWED_EMAILS.",
+        )
     sin_usuarios = await db.count_web_users() == 0
     es_admin = sin_usuarios or email == (settings.web_admin_email or "").strip().lower()
     user_id = await db.create_web_user(email, "", is_admin=es_admin)
@@ -264,7 +282,7 @@ async def auth_users(_admin: dict[str, Any] = Depends(require_admin)):
 
 
 @router.post("/chat")
-async def web_chat(request: Request, user: dict[str, Any] = Depends(require_user)):
+async def web_chat(request: Request, user: dict[str, Any] = Depends(require_admin)):
     body = await request.json()
     message = str(body.get("message", "")).strip()
     if not message:
@@ -280,6 +298,10 @@ async def web_chat(request: Request, user: dict[str, Any] = Depends(require_user
             from src.handlers.demo import build_demo_text
 
             return {"reply": (await build_demo_text(chat_id))[:4000], "chat_id": chat_id}
+        if comando == "confirmar":
+            from src.handlers.chat import ejecutar_pendiente
+
+            return {"reply": await ejecutar_pendiente(chat_id), "chat_id": chat_id}
         if comando in ("ayuda", "help", "start"):
             from src.handlers.chat import build_ayuda_text
 
@@ -334,7 +356,7 @@ async def web_chat_history(
 
 
 @router.get("/call/token")
-async def call_token(_user: dict[str, Any] = Depends(require_user)):
+async def call_token(_user: dict[str, Any] = Depends(require_admin)):
     from src.utils.security_manager import get_or_create_voice_call_token
 
     return {"token": get_or_create_voice_call_token()}
@@ -397,7 +419,7 @@ async def vault_notes(
 
 
 @router.get("/vault/note")
-async def vault_read(path: str, _user: dict[str, Any] = Depends(require_user)):
+async def vault_read(path: str, _user: dict[str, Any] = Depends(require_admin)):
     root = _vault_root()
     try:
         destino = resolve_within(root, root / path)
@@ -409,7 +431,7 @@ async def vault_read(path: str, _user: dict[str, Any] = Depends(require_user)):
 
 
 @router.post("/vault/note")
-async def vault_write(request: Request, _user: dict[str, Any] = Depends(require_user)):
+async def vault_write(request: Request, _user: dict[str, Any] = Depends(require_admin)):
     body = await request.json()
     path = str(body.get("path", "")).strip()
     content = str(body.get("content", ""))
@@ -431,8 +453,10 @@ async def vault_write(request: Request, _user: dict[str, Any] = Depends(require_
 
 
 @router.delete("/vault/note")
-async def vault_delete(path: str, _user: dict[str, Any] = Depends(require_user)):
+async def vault_delete(path: str, _user: dict[str, Any] = Depends(require_admin)):
     root = _vault_root()
+    if not path.endswith(".md"):
+        raise HTTPException(status_code=400, detail="Solo se pueden borrar notas .md")
     try:
         destino = resolve_within(root, root / path)
     except ValueError:
@@ -477,14 +501,14 @@ async def meetings_create(
 
 
 @router.get("/meetings")
-async def meetings_list(user: dict[str, Any] = Depends(require_user)):
+async def meetings_list(user: dict[str, Any] = Depends(require_admin)):
     from src.services import meeting_service
 
     return {"meetings": await meeting_service.listar(int(user["id"]))}
 
 
 @router.get("/meetings/{meeting_id}")
-async def meetings_detail(meeting_id: int, user: dict[str, Any] = Depends(require_user)):
+async def meetings_detail(meeting_id: int, user: dict[str, Any] = Depends(require_admin)):
     from src.services import meeting_service
 
     detalle = await meeting_service.detalle(meeting_id, int(user["id"]))
@@ -536,7 +560,7 @@ async def meetings_delete(
 
 
 @router.get("/gdpr/export")
-async def gdpr_export(user: dict[str, Any] = Depends(require_user)):
+async def gdpr_export(user: dict[str, Any] = Depends(require_admin)):
     """Derecho de acceso: exporta todos los datos del usuario en JSON."""
     uid = int(user["id"])
     # Los datos web viven en dos espacios de id: el chat en WEB_CHAT_BASE+id
@@ -546,7 +570,7 @@ async def gdpr_export(user: dict[str, Any] = Depends(require_user)):
 
 
 @router.post("/gdpr/delete")
-async def gdpr_delete(request: Request, user: dict[str, Any] = Depends(require_user)):
+async def gdpr_delete(request: Request, user: dict[str, Any] = Depends(require_admin)):
     """Derecho de supresión: borra todos los datos del usuario (confirm=true)."""
     try:
         body = await request.json()
@@ -574,7 +598,7 @@ async def push_public_config() -> dict[str, Any]:
 
 
 @router.post("/push/subscribe")
-async def push_subscribe(request: Request, user: dict[str, Any] = Depends(require_user)):
+async def push_subscribe(request: Request, user: dict[str, Any] = Depends(require_admin)):
     """Guarda la suscripcion push del navegador (PushSubscription.toJSON())."""
     try:
         payload = await request.json()
@@ -586,7 +610,7 @@ async def push_subscribe(request: Request, user: dict[str, Any] = Depends(requir
 
 
 @router.post("/push/unsubscribe")
-async def push_unsubscribe(request: Request, user: dict[str, Any] = Depends(require_user)):
+async def push_unsubscribe(request: Request, user: dict[str, Any] = Depends(require_admin)):
     try:
         payload = await request.json()
     except Exception:

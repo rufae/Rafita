@@ -83,6 +83,16 @@ async def fetch_page(url: str, max_chars: int = MAX_FETCH_CHARS) -> dict[str, An
             "success": False,
             "message": "URL no valida: usa http:// o https:// con host.",
         }
+    from src.utils.ssrf import url_interna
+
+    if await url_interna(url):
+        return {
+            "success": False,
+            "message": (
+                "URL interna bloqueada: las tools de lectura no acceden a "
+                "servicios de red locales (127.x, 192.168.x, 100.64.x...)."
+            ),
+        }
 
     texto = ""
     metodo = "ninguno"

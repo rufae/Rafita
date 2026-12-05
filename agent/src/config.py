@@ -173,6 +173,10 @@ class Settings(BaseSettings):
     # Web SPA (Fase 3, 2026-09-29): auth por email/clave + Sign in with Google.
     web_auth_secret: str = Field("", alias="WEB_AUTH_SECRET")
     web_admin_email: str = Field("", alias="WEB_ADMIN_EMAIL")
+    # Whitelist de emails para el login web con Google (auditoria C2):
+    # sin esto, CUALQUIER cuenta de Google entraba al agente y al vault.
+    # Vacio = no se crean usuarios nuevos por Google.
+    web_allowed_emails: str = Field("", alias="WEB_ALLOWED_EMAILS")
     web_admin_password: str = Field("", alias="WEB_ADMIN_PASSWORD")
     web_allow_registration: bool = Field(False, alias="WEB_ALLOW_REGISTRATION")
     google_web_client_id: str = Field("", alias="GOOGLE_WEB_CLIENT_ID")

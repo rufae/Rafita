@@ -9,7 +9,7 @@ from collections import deque
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 
@@ -156,14 +156,16 @@ async def _clarify_si_vacio(websocket: WebSocket, session: dict[str, Any]) -> No
 def _call_token_valid(token: str | None) -> bool:
     """Token de acceso de la pagina de llamadas (VOICE_CALL_TOKEN en .env).
 
-    Sin token configurado el servidor queda abierto (retrocompatibilidad);
-    con token, cualquier peticion sin el token correcto se rechaza.
+    Fail-closed (auditoria A1): sin token configurado NADIE entra (antes
+    quedaba abierto por compatibilidad). El token se genera en el arranque
+    (get_or_create_voice_call_token en main.py), asi que en la practica
+    siempre hay uno.
     """
-    expected = (settings.voice_call_token or "").strip()
-    if not expected:
-        return True
     import hmac
 
+    expected = (settings.voice_call_token or "").strip()
+    if not expected:
+        return False
     if not token:
         return False
     return hmac.compare_digest(expected, token)
@@ -322,7 +324,11 @@ async def health():
 
 
 @app.get("/call/test_tts")
-async def test_tts():
+async def test_tts(request: Request):
+    # Exige el mismo token que la pagina de llamadas (auditoria A1): sin el,
+    # cualquier usuario de la LAN podia quemar TTS/STT gratis.
+    if not _call_token_valid(request.query_params.get("token")):
+        raise HTTPException(status_code=401, detail="Unauthorized")
     wav = None
     from src.utils.tts_manager import cleanup_tts_dir
 

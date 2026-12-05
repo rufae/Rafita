@@ -292,16 +292,16 @@ def _check_vault() -> dict[str, Any]:
 
     path = settings.obsidian_vault_path
     if not path.exists():
-        return {"status": "unhealthy", "path": str(path), "detail": "vault path not found"}
+        return {"status": "unhealthy", "detail": "vault path not found"}
     if not path.is_dir():
-        return {"status": "unhealthy", "path": str(path), "detail": "vault path is not a directory"}
+        return {"status": "unhealthy", "detail": "vault path is not a directory"}
     readable = os.access(path, os.R_OK)
     writable = os.access(path, os.W_OK)
     if not readable:
-        return {"status": "unhealthy", "path": str(path), "detail": "vault not readable"}
+        return {"status": "unhealthy", "detail": "vault not readable"}
     if not writable:
-        return {"status": "degraded", "path": str(path), "detail": "vault is read-only"}
-    return {"status": "ok", "path": str(path), "writable": True}
+        return {"status": "degraded", "detail": "vault is read-only"}
+    return {"status": "ok", "writable": True}
 
 
 def _check_telegram() -> dict[str, Any]:

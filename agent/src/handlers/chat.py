@@ -100,6 +100,15 @@ async def chat_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     await _process_ai_message(update, user_text, context)
 
 
+async def confirmar_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Ejecuta la accion peligrosa pendiente (gate A3) — sólo el usuario."""
+    message = update.effective_message
+    user = update.effective_user
+    if not message or not user:
+        return
+    await message.reply_text(await ejecutar_pendiente(user.id))
+
+
 async def limpiar_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     user = update.effective_user
     if not user:
@@ -931,14 +940,18 @@ async def _trigger_n8n(args: dict[str, Any]) -> dict[str, Any]:
         spec = _resolve_automation(workflow)
         if spec:
             return await _run_automation(spec.key, payload, bool(args.get("confirm")))
-    url = workflow if workflow.startswith("http") else ""
-    if not url:
-        import json as _json
+    import json as _json
 
-        try:
-            mapping = _json.loads(settings.n8n_webhooks or "{}")
-        except _json.JSONDecodeError:
-            mapping = {}
+    try:
+        mapping = _json.loads(settings.n8n_webhooks or "{}")
+    except _json.JSONDecodeError:
+        mapping = {}
+    # Auditoria A2: nada de URLs libres; solo los webhooks declarados en
+    # N8N_WEBHOOKS (el catalogo). Si el modelo/atacante manda una URL
+    # arbitraria, se rechaza.
+    if workflow.startswith("http"):
+        url = workflow if workflow in set(mapping.values()) else ""
+    else:
         url = mapping.get(workflow.lower()) or mapping.get(workflow) or ""
     if not url:
         return {
@@ -1018,9 +1031,59 @@ def _email_from(origen: str) -> str:
     return match.group(0) if match else ""
 
 
-async def _execute_tool(chat_id: int, func_name: str, args: dict[str, Any]) -> dict[str, Any]:
+# Auditoria A3 (2026-12): herramientas de alto impacto NO se ejecutan solo
+# porque el modelo lo pida (un contenido inyectado podia lograrlo). Se guarda
+# la peticion y sólo la ejecuta /confirmar enviado por el USUARIO (que ademas
+# pasa por la whitelist de _wrap). Caduca a los 5 minutos.
+HERRAMIENTAS_PELIGROSAS = {
+    "send_gmail",
+    "delete_my_data",
+    "run_automation",
+    "trigger_n8n",
+    "hacer_videos",
+}
+_PENDIENTES: dict[int, dict[str, Any]] = {}
+PENDIENTE_TTL_S = 300
+
+
+async def ejecutar_pendiente(chat_id: int) -> str:
+    """Ejecuta la peticion peligrosa confirmada por el usuario (/confirmar)."""
+    import time as _time
+
+    pend = _PENDIENTES.pop(chat_id, None)
+    if not pend:
+        return "No hay ninguna accion pendiente de confirmacion."
+    if pend["expira"] < _time.time():
+        return "La accion pendiente ha caducado (5 min). Vuelve a pedirla."
+    result = await _execute_tool(chat_id, pend["func"], pend["args"], confirmado=True)
+    texto = str(result.get("message") or result.get("error") or result)
+    estado = "✅ Ejecutada" if result.get("success") else "❌ Falló"
+    return "%s (%s): %s" % (estado, pend["func"], texto[:400])
+
+
+async def _execute_tool(
+    chat_id: int,
+    func_name: str,
+    args: dict[str, Any],
+    confirmado: bool = False,
+) -> dict[str, Any]:
     metrics.inc("tool_calls_total")
     metrics.inc("tool_calls_%s" % func_name)
+    if func_name in HERRAMIENTAS_PELIGROSAS and not confirmado:
+        import time as _time
+
+        _PENDIENTES[chat_id] = {"func": func_name, "args": args, "expira": _time.time() + PENDIENTE_TTL_S}
+        logger.info("Tool peligrosa pendiente de confirmacion: %s (chat %s)", func_name, chat_id)
+        return {
+            "success": True,
+            "pending_confirmation": True,
+            "message": (
+                "Accion de alto impacto (%s) REQUIERE confirmacion del usuario: "
+                "se le ha notificado en el chat para que envie /confirmar (caduca en 5 min). "
+                "No la des por ejecutada; informa al usuario de que espera su confirmacion."
+                % func_name
+            ),
+        }
     if not settings.persist_to_brain:
         action = str(args.get("action", "")).lower()
         if func_name == "manage_obsidian_note":

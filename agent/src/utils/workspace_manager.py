@@ -45,7 +45,10 @@ def _safe_path(relative_path: str) -> Path:
     if not relative_path:
         return WORKSPACE_ROOT
     resolved = (WORKSPACE_ROOT / relative_path).resolve()
-    if not str(resolved).startswith(str(WORKSPACE_ROOT.resolve())):
+    # Prefijo exacto con separador: "/workspace" no debe aceptar
+    # "/workspace_backup/..." (auditoria M4).
+    raiz = WORKSPACE_ROOT.resolve()
+    if resolved != raiz and raiz not in resolved.parents:
         raise ValueError("Path traversal detected: %s" % relative_path)
     if not resolved.exists():
         raise FileNotFoundError("Path not found: %s" % relative_path)
@@ -77,7 +80,8 @@ async def list_workspace_files(relative_path: str = "") -> dict[str, Any]:
     dir_count = 0
     try:
         for entry in sorted(target.iterdir()):
-            if entry.name.startswith(".") and entry.name not in (".env", ".gitignore"):
+            # Nada de puntos (auditoria M4): .env con credenciales no se lista.
+            if entry.name.startswith("."):
                 continue
             if entry.is_dir():
                 if entry.name in IGNORE_DIRS:

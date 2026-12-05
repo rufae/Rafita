@@ -39,7 +39,7 @@ def test_call_token_gate(monkeypatch):
     from src.voice_stream.server import _call_token_valid
 
     monkeypatch.setattr(settings, "voice_call_token", "")
-    assert _call_token_valid(None) is True  # sin token: retrocompatible
+    assert _call_token_valid(None) is False  # Auditoria A1: fail-closed
     monkeypatch.setattr(settings, "voice_call_token", "secreto123")
     assert _call_token_valid("secreto123") is True
     assert _call_token_valid(None) is False
@@ -191,7 +191,11 @@ async def test_interrupt_cancels_processing_task():
     assert ws.sent[0]["reason"] == "barge_in"
 
 
-async def test_end_call_cancels_task_and_marks_ended():
+async def test_end_call_cancels_task_and_marks_ended(monkeypatch):
+    # Auditoria A1: /call/{id}/end exige el token (antes abierto)
+    from src.config import settings as _settings
+
+    monkeypatch.setattr(_settings, "voice_call_token", "secreto123")
     task = asyncio.create_task(asyncio.sleep(30))
     _active_sessions["s-test"] = {
         "chat_id": 0,
@@ -201,7 +205,7 @@ async def test_end_call_cancels_task_and_marks_ended():
         "state": "processing",
         "processing_task": task,
     }
-    result = await end_call("s-test", _FakeRequest())
+    result = await end_call("s-test", _FakeRequest(token="secreto123"))
     assert task.cancelled()
     assert "s-test" not in _active_sessions
     assert result["session_id"] == "s-test"

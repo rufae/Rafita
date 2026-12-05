@@ -371,9 +371,14 @@ async def test_trigger_n8n_wraps_non_dict_payload(monkeypatch):
         return True, "HTTP 200"
 
     monkeypatch.setattr(chat_mod, "_post_n8n_webhook", fake_post)
-    result = await chat_mod._trigger_n8n({"workflow": "http://n8n/x", "payload": "sueldo"})
+    # Auditoria A2: por catalogo (N8N_WEBHOOKS), nunca por URL libre
+    monkeypatch.setattr(settings, "n8n_webhooks", '{"sueldo": "http://n8n/x"}')
+    result = await chat_mod._trigger_n8n({"workflow": "sueldo", "payload": "sueldo"})
     assert result["success"]
     assert calls["payload"] == {"value": "sueldo"}
+    # una URL no declarada se rechaza
+    libre = await chat_mod._trigger_n8n({"workflow": "http://otro/x", "payload": "x"})
+    assert not libre["success"]
 
 
 async def test_trigger_n8n_invalid_mapping_json(monkeypatch):

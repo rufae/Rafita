@@ -49,9 +49,14 @@ async def test_trigger_n8n_accepts_full_url(monkeypatch):
         return True, "HTTP 204"
 
     monkeypatch.setattr(chat_mod, "_post_n8n_webhook", fake_post)
+    # Auditoria A2: la URL debe estar declarada en N8N_WEBHOOKS
+    monkeypatch.setattr(settings, "n8n_webhooks", '{"xyz": "http://n8n.home/webhook/xyz"}')
     result = await chat_mod._trigger_n8n({"workflow": "http://n8n.home/webhook/xyz"})
     assert result["success"]
     assert calls["url"] == "http://n8n.home/webhook/xyz"
+    # URL arbitraria (no declarada) -> rechazada
+    libre = await chat_mod._trigger_n8n({"workflow": "http://interno:5678/webhook/abc"})
+    assert not libre["success"]
 
 
 # ---------- briefing ----------

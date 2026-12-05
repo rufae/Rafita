@@ -925,16 +925,20 @@ async def test_trigger_n8n_dispatch(monkeypatch):
         return {"success": True, "message": "ejecutada"}
 
     monkeypatch.setattr(chat_mod, "_trigger_n8n", fake_trigger)
-    result = await chat_mod._execute_tool(1, "trigger_n8n", {"workflow": "facturas"})
+    result = await chat_mod._execute_tool(
+        1, "trigger_n8n", {"workflow": "facturas"}, confirmado=True
+    )
     assert result["message"] == "ejecutada"
 
 
 async def test_send_gmail_variants(monkeypatch):
-    missing = await chat_mod._execute_tool(1, "send_gmail", {"to": "", "body": ""})
+    missing = await chat_mod._execute_tool(
+        1, "send_gmail", {"to": "", "body": ""}, confirmado=True
+    )
     assert not missing["success"]
     monkeypatch.setattr(chat_mod.google_services, "send_email", _fn({"success": True}))
     ok = await chat_mod._execute_tool(
-        1, "send_gmail", {"to": "a@b.es", "subject": "hola", "body": "texto"}
+        1, "send_gmail", {"to": "a@b.es", "subject": "hola", "body": "texto"}, confirmado=True
     )
     assert ok["success"]
 
@@ -1215,6 +1219,7 @@ async def test_send_gmail_normaliza_correo_dictado(monkeypatch):
         1,
         "send_gmail",
         {"to": "anabel arroba gmail punto com", "subject": "Hola", "body": "test"},
+        confirmado=True,
     )
     assert result["success"]
     assert llamadas[0][1]["to"] == "anabel@gmail.com"
@@ -1384,11 +1389,11 @@ async def test_delete_my_data_pide_confirmacion(monkeypatch):
     _patch_db(monkeypatch)
     monkeypatch.setattr(chat_mod.db, "delete_user_data", _fn({"chat_history": 2}))
 
-    result = await chat_mod._execute_tool(1, "delete_my_data", {})
+    result = await chat_mod._execute_tool(1, "delete_my_data", {}, confirmado=True)
     assert not result["success"]
     assert "confirm" in result["message"].lower() or "CONFIRMA" in result["message"]
 
-    result = await chat_mod._execute_tool(1, "delete_my_data", {"confirm": True})
+    result = await chat_mod._execute_tool(1, "delete_my_data", {"confirm": True}, confirmado=True)
     assert result["success"]
     assert "chat_history" in result["message"]
 

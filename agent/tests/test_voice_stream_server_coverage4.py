@@ -46,7 +46,10 @@ class _FakeTask:
 
 
 @pytest.fixture
-def client():
+def client(monkeypatch):
+    # Auditoria A1: el servidor de voz exige VOICE_CALL_TOKEN (fail-closed).
+    # Los tests funcionales pasan ?token=... ; los de auth lo prueban aparte.
+    monkeypatch.setattr(settings, "voice_call_token", "secreto123")
     return TestClient(voice_server.app)
 
 
@@ -89,14 +92,12 @@ def test_health_reports_sessions(client):
     assert "timestamp" in data
 
 
-def test_start_call_without_token_configured(client):
+def test_start_call_without_token_configured(client, monkeypatch):
+    # Auditoria A1: sin token configurado NADIE entra (antes fail-open).
+    monkeypatch.setattr(settings, "voice_call_token", "")
     response = client.post("/call/start", json={"chat_id": 5})
-    assert response.status_code == 200
-    data = response.json()
-    assert data["ws_url"] == "/call/ws/%s" % data["session_id"]
-    session = voice_server._active_sessions[data["session_id"]]
-    assert session["chat_id"] == 5
-    assert session["state"] == "listening"
+    assert response.status_code == 401
+    assert not voice_server._active_sessions
 
 
 def test_start_call_rejects_missing_token(client, monkeypatch):
@@ -112,7 +113,7 @@ def test_start_call_accepts_query_and_header_token(client, monkeypatch):
 
 
 def test_start_call_invalid_json_body_defaults_chat(client):
-    response = client.post("/call/start", content=b"{not json")
+    response = client.post("/call/start?token=secreto123", content=b"{not json")
     assert response.status_code == 200
     session_id = response.json()["session_id"]
     assert voice_server._active_sessions[session_id]["chat_id"] == 0
@@ -120,7 +121,7 @@ def test_start_call_invalid_json_body_defaults_chat(client):
 
 def test_end_call_reports_duration_and_transcript(client):
     session = _seed_session("e1", transcript="hola mundo ", vad_chunks=3, started_at=0.0)
-    response = client.post("/call/e1/end")
+    response = client.post("/call/e1/end?token=secreto123")
     assert response.status_code == 200
     data = response.json()
     assert data["session_id"] == "e1"
@@ -133,7 +134,7 @@ def test_end_call_reports_duration_and_transcript(client):
 def test_end_call_cancels_processing_task(client):
     task = _FakeTask()
     _seed_session("e2", processing_task=task)
-    assert client.post("/call/e2/end").status_code == 200
+    assert client.post("/call/e2/end?token=secreto123").status_code == 200
     assert task.cancelled
 
 
@@ -144,7 +145,7 @@ def test_end_call_token_and_not_found(client, monkeypatch):
 
 
 def test_start_call_schedules_unused_cleanup(client):
-    response = client.post("/call/start", json={"chat_id": 1})
+    response = client.post("/call/start?token=secreto123", json={"chat_id": 1})
     session = voice_server._active_sessions[response.json()["session_id"]]
     assert session.get("unused_task") is not None
 
@@ -153,7 +154,7 @@ def test_ws_revives_ended_session_after_drop(client):
     # Al caer el socket la sesion queda "ended" con gracia de reconexion; al
     # reconectar debe revivir (antes la llamada quedaba muda para siempre).
     session = _seed_session("r1", state="ended")
-    with client.websocket_connect("/call/ws/r1") as ws:
+    with client.websocket_connect("/call/ws/r1?token=secreto123") as ws:
         assert ws.receive_json()["type"] == "ready"
         assert session["state"] == "listening"
         assert session["ws_authenticated"] is True
@@ -218,7 +219,7 @@ def test_test_tts_success(client, tmp_path, monkeypatch):
 
     monkeypatch.setattr("src.utils.tts_manager.text_to_speech", fake_tts)
     monkeypatch.setattr("src.utils.tts_manager.convert_to_ogg", fake_convert)
-    response = client.get("/call/test_tts")
+    response = client.get("/call/test_tts?token=secreto123")
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("audio/ogg")
     assert response.headers["X-TTS-Bytes"] == "4"
@@ -230,7 +231,7 @@ def test_test_tts_reports_missing_voice(client, monkeypatch):
         return None
 
     monkeypatch.setattr("src.utils.tts_manager.text_to_speech", fake_tts)
-    response = client.get("/call/test_tts")
+    response = client.get("/call/test_tts?token=secreto123")
     assert response.status_code == 500
     assert "Piper" in response.json()["reason"]
 
@@ -247,7 +248,7 @@ def test_test_tts_reports_missing_conversion(client, tmp_path, monkeypatch):
 
     monkeypatch.setattr("src.utils.tts_manager.text_to_speech", fake_tts)
     monkeypatch.setattr("src.utils.tts_manager.convert_to_ogg", fake_convert)
-    response = client.get("/call/test_tts")
+    response = client.get("/call/test_tts?token=secreto123")
     assert response.status_code == 500
     assert "converted file not found" in response.json()["reason"]
 
@@ -257,7 +258,7 @@ def test_test_tts_reports_exception(client, monkeypatch):
         raise RuntimeError("sin piper")
 
     monkeypatch.setattr("src.utils.tts_manager.text_to_speech", fake_tts)
-    response = client.get("/call/test_tts")
+    response = client.get("/call/test_tts?token=secreto123")
     assert response.status_code == 500
     assert "sin piper" in response.json()["reason"]
 
@@ -276,7 +277,7 @@ def test_ws_rejects_bad_token(client, monkeypatch):
 
 
 def test_ws_session_not_found(client):
-    with client.websocket_connect("/call/ws/desconocida") as ws:
+    with client.websocket_connect("/call/ws/desconocida?token=secreto123") as ws:
         msg = ws.receive_json()
         assert msg["type"] == "error"
         assert "session not found" in msg["message"]
@@ -285,7 +286,7 @@ def test_ws_session_not_found(client):
 def test_ws_ping_and_audio_config(client, monkeypatch):
     monkeypatch.setattr(settings, "voice_speculative_stt", False)
     _seed_session("w1")
-    with client.websocket_connect("/call/ws/w1") as ws:
+    with client.websocket_connect("/call/ws/w1?token=secreto123") as ws:
         assert ws.receive_json()["type"] == "ready"
         ws.send_text('{"type": "ping"}')
         assert ws.receive_json()["type"] == "pong"
@@ -306,7 +307,7 @@ def test_ws_buffers_speech_and_utterance_on_silence(client, monkeypatch):
         started.set()
 
     monkeypatch.setattr(voice_server, "_process_utterance", fake_process)
-    with client.websocket_connect("/call/ws/w2") as ws:
+    with client.websocket_connect("/call/ws/w2?token=secreto123") as ws:
         assert ws.receive_json()["type"] == "ready"
         # MIN_VOZ_MS=250 (2026-10-03): hacen falta >=250 ms de voz real para
         # que el turno se procese; los ruidos cortos se descartan.
@@ -336,7 +337,7 @@ def test_ws_end_speech_starts_utterance(client, monkeypatch):
         started.set()
 
     monkeypatch.setattr(voice_server, "_process_utterance", fake_process)
-    with client.websocket_connect("/call/ws/w3") as ws:
+    with client.websocket_connect("/call/ws/w3?token=secreto123") as ws:
         assert ws.receive_json()["type"] == "ready"
         ws.send_bytes(LOUD)
         ws.send_text('{"type": "end_speech"}')
@@ -360,7 +361,7 @@ def test_ws_barge_in_interrupts_running_response(client, monkeypatch):
             raise
 
     monkeypatch.setattr(voice_server, "_process_utterance", fake_process)
-    with client.websocket_connect("/call/ws/w4") as ws:
+    with client.websocket_connect("/call/ws/w4?token=secreto123") as ws:
         assert ws.receive_json()["type"] == "ready"
         ws.send_bytes(LOUD)
         ws.send_text('{"type": "end_speech"}')
@@ -388,7 +389,7 @@ def test_ws_barge_in_sostenido_interrumpe_respuesta(client, monkeypatch):
             raise
 
     monkeypatch.setattr(voice_server, "_process_utterance", fake_process)
-    with client.websocket_connect("/call/ws/w4b") as ws:
+    with client.websocket_connect("/call/ws/w4b?token=secreto123") as ws:
         assert ws.receive_json()["type"] == "ready"
         ws.send_bytes(LOUD)
         ws.send_text('{"type": "end_speech"}')
@@ -410,7 +411,7 @@ def test_ws_ptt_mode_accumulates_without_vad(client, monkeypatch):
         started.set()
 
     monkeypatch.setattr(voice_server, "_process_utterance", fake_process)
-    with client.websocket_connect("/call/ws/w5") as ws:
+    with client.websocket_connect("/call/ws/w5?token=secreto123") as ws:
         assert ws.receive_json()["type"] == "ready"
         ws.send_text('{"type": "ptt_start"}')
         ws.send_bytes(SILENT)
@@ -440,7 +441,7 @@ def test_ws_ptt_start_interrupts_active_task(client, monkeypatch):
             raise
 
     monkeypatch.setattr(voice_server, "_process_utterance", fake_process)
-    with client.websocket_connect("/call/ws/w6") as ws:
+    with client.websocket_connect("/call/ws/w6?token=secreto123") as ws:
         assert ws.receive_json()["type"] == "ready"
         ws.send_bytes(LOUD)
         ws.send_text('{"type": "end_speech"}')

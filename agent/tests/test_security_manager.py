@@ -192,7 +192,8 @@ def test_clave_vacia_rechazada():
         security_manager._normalize_key("''")
 
 
-def test_decrypt_fallido_devuelve_el_valor_almacenado(monkeypatch):
-    """Fail-closed: descifro roto -> se devuelve tal cual, nunca inventa."""
+def test_decrypt_fallido_lanza(monkeypatch):
+    """Fail-closed (auditoria M5): descifro roto -> NUNCA devuelve el valor."""
     monkeypatch.setattr(settings, "encryption_key", "")
-    assert security_manager.decrypt_value("token-corrupto!!") == "token-corrupto!!"
+    with pytest.raises(ValueError):
+        security_manager.decrypt_value("token-corrupto!!")

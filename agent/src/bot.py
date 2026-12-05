@@ -115,6 +115,7 @@ class RafitaBot:
             TelegramBotCommand("sync_google", "Copiar Google al segundo cerebro"),
             TelegramBotCommand("ubicacion", "Fijar tu ciudad (tiempo y avisos)"),
             TelegramBotCommand("openshorts", "Crear clips de un vídeo y subirlos a redes"),
+            TelegramBotCommand("confirmar", "Ejecutar una acción pendiente del asistente"),
         ]
         await self._app.bot.set_my_commands(bot_commands)
 
@@ -180,6 +181,8 @@ class RafitaBot:
         self._app.add_handler(CommandHandler("backup", self._wrap(backup_command)))
         self._app.add_handler(CommandHandler("backup_zip", self._wrap(backup_zip_command)))
         self._app.add_handler(CommandHandler("openshorts", self._wrap(openshorts_command)))
+        from src.handlers.chat import confirmar_command as _confirmar_command
+        self._app.add_handler(CommandHandler("confirmar", self._wrap(_confirmar_command)))
 
         self._app.add_handler(CommandHandler("setup_google", self._wrap(setup_google_command)))
         self._app.add_handler(CommandHandler("sync_google", self._wrap(sync_google_command)))
@@ -230,10 +233,23 @@ class RafitaBot:
         self._app.add_error_handler(self._error_handler)
 
     def _wrap(self, handler_fn: Callable) -> Callable:
+        from src.utils.access_control import is_allowed_user
         async def wrapper(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Any:
             if not update.effective_user:
                 return
             user_id = update.effective_user.id
+            # Whitelist de seguridad (auditoria 2026-12): TODOS los handlers
+            # pasan por aqui (comandos, documentos, callbacks). Sin esto,
+            # cualquier usuario podia ejecutar /backup_zip (exfiltra la BD),
+            # /chat con las herramientas del propietario o escribir en el vault.
+            # Silencioso a proposito: no confirmamos siquiera que el bot existe.
+            if not is_allowed_user(user_id):
+                logger.warning(
+                    "Acceso denegado (no whitelist) user=%d chat=%s",
+                    user_id,
+                    update.effective_chat.id if update.effective_chat else "?",
+                )
+                return
             if not self._rate_limiter.is_allowed(user_id):
                 await self._reply(
                     update, "Demasiadas solicitudes. Espera un momento antes de continuar."

@@ -72,7 +72,8 @@ class TestListWorkspaceFiles:
         names = [i["name"] for i in result["items"]]
         assert "docs" in names
         assert "main.py" in names
-        assert ".env" in names
+        # Auditoria M4: los puntos no se listan (el .env tiene credenciales)
+        assert ".env" not in names
         assert ".hidden" not in names
         assert ".git" not in names
         assert "node_modules" not in names

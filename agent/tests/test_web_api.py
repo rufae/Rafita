@@ -290,6 +290,8 @@ def test_google_device_flow_api(monkeypatch, tmp_path):
 
     monkeypatch.setattr(settings, "google_web_client_id", "id")
     monkeypatch.setattr(settings, "google_web_client_secret", "secreto")
+    # Alta nueva exigida por la whitelist WEB_ALLOWED_EMAILS (auditoria C2)
+    monkeypatch.setattr(settings, "web_allowed_emails", "nuevo@x.com")
 
     async def fake_start():
         return {

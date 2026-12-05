@@ -451,6 +451,7 @@ class Application:
         logger.info("Step 6/9: Starting FastAPI Gateway (port 8000)...")
         try:
             from src.utils.security_manager import (
+                get_or_create_voice_call_token,
                 get_or_create_web_auth_secret,
                 get_or_create_webhook_secret,
             )
@@ -462,6 +463,11 @@ class Application:
             web_auth_secret = get_or_create_web_auth_secret()
             if web_auth_secret:
                 settings.web_auth_secret = web_auth_secret
+            # Token de la pagina de llamadas: sin el, el servidor de voz (8001)
+            # quedaria abierto a cualquiera en la LAN/tailnet (auditoria A1).
+            voice_token = get_or_create_voice_call_token()
+            if voice_token:
+                settings.voice_call_token = voice_token
             await bootstrap_admin()
             self._gateway_task = asyncio.create_task(start_gateway_server(port=8000))
             self._gateway_task.add_done_callback(_log_background_task_failure)

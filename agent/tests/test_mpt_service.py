@@ -165,7 +165,7 @@ def test_execute_tool_fuerza_string_falso(monkeypatch):
     monkeypatch.setattr(settings, "mpt_ssh_target", "user@host")
     monkeypatch.setattr(mpt, "_ssh", _falso_ssh)
     resultado = asyncio.run(
-        _execute_tool(1, "hacer_videos", {"fuerza": "false", "guion": "uno.md"})
+        _execute_tool(1, "hacer_videos", {"fuerza": "false", "guion": "uno.md"}, confirmado=True)
     )
     assert resultado["success"] is True
     assert "--fuerza" not in comandos[0]

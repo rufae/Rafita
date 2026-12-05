@@ -210,5 +210,7 @@ def decrypt_value(cipher_text: str) -> str:
         cipher = _get_cipher()
         return cipher.decrypt(raw).decode("utf-8")
     except Exception as e:
-        logger.warning("Decryption failed, returning stored value as-is: %s", e)
-        return cipher_text
+        # Fail-closed (auditoria M5): devolver el valor tal cual podria
+        # persistir/leer un secreto en claro por un fallo de descifrado.
+        logger.error("Decryption failed for stored value: %s", e)
+        raise ValueError("No se pudo descifrar el valor almacenado") from e
