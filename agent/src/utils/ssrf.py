@@ -42,7 +42,8 @@ async def host_interno(host: str) -> bool:
         infos = await loop.getaddrinfo(host, None, type=socket.SOCK_STREAM)
     except (socket.gaierror, OSError):
         return False
-    return any(es_interna(info[4][0]) for info in infos)
+    # str(): getaddrinfo puede devolver scope-id int en IPv6
+    return any(es_interna(str(info[4][0])) for info in infos)
 
 
 async def url_interna(url: str) -> bool:
