@@ -202,9 +202,12 @@ def describe_automations() -> dict[str, Any]:
 async def _post(url: str, payload: dict[str, Any]) -> tuple[bool, str]:
     import httpx
 
+    # Los webhooks manual-* de n8n exigen X-N8N-Token == WEBHOOK_SECRET
+    # (auditoria 2026-12: antes cualquiera en la LAN podia dispararlos).
+    headers = {"X-N8N-Token": settings.webhook_secret}
     try:
         async with httpx.AsyncClient(timeout=30.0) as client:
-            resp = await client.post(url, json=payload or {})
+            resp = await client.post(url, json=payload or {}, headers=headers)
     except Exception as e:
         return False, "No pude contactar con n8n: %s" % str(e)[:150]
     if resp.status_code >= 400:

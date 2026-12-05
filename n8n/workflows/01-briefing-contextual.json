@@ -1,361 +1,368 @@
 {
-  "name": "Rafita · 1 Briefing · Contextual (08:00)",
-  "nodes": [
-    {
-      "parameters": {
-        "rule": {
-          "interval": [
-            {
-              "field": "days",
-              "daysInterval": 1,
-              "triggerAtHour": 8,
-              "triggerAtMinute": 0
-            }
-          ]
-        }
-      },
-      "id": "b2000001-0000-4000-8000-000000000001",
-      "name": "Cada dia 08:00",
-      "type": "n8n-nodes-base.scheduleTrigger",
-      "typeVersion": 1.2,
-      "position": [
-        0,
-        0
-      ]
-    },
-    {
-      "parameters": {
-        "operation": "call_workflow",
-        "source": "database",
-        "workflowId": {
-          "value": "__SUB__:Rafita · Sub · Autenticación"
-        },
-        "mode": "once",
-        "options": {
-          "waitForSubWorkflow": true
-        }
-      },
-      "id": "b2000001-0000-4000-8000-000000000002",
-      "name": "Firmar HMAC",
-      "type": "n8n-nodes-base.executeWorkflow",
-      "typeVersion": 1.1,
-      "position": [
-        220,
-        0
-      ],
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 2000
-    },
-    {
-      "parameters": {
-        "method": "POST",
-        "url": "={{ ($env.RAFITA_URL || 'http://rafita-agent-core:8000') + '/automation/briefing' }}",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "X-Webhook-Signature",
-              "value": "={{ $json.signature }}"
-            }
-          ]
-        },
-        "sendBody": true,
-        "rawContentType": "application/json",
-        "body": "={{ $json.body }}",
-        "options": {
-          "timeout": 600000
-        },
-        "contentType": "raw"
-      },
-      "id": "b2000001-0000-4000-8000-000000000003",
-      "name": "Rafita briefing",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        440,
-        0
-      ],
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 2000,
-      "onError": "continueRegularOutput"
-    },
-    {
-      "parameters": {
-        "mode": "runOnceForAllItems",
-        "jsCode": "// Flag generico de silencio (calidad linea 68): solo avisa si el\n// backend enciende notify en la respuesta (fail-closed).\nconst r = $input.first().json;\nif (!r || r.notify !== true) { return []; }\n// Construye el mensaje de Telegram: botones URL o de accion (callback).\nconst fila = (r.buttons || []).map(b => b.callback\n  ? { text: b.text, callback_data: b.callback }\n  : { text: b.text, url: b.url });\nreturn [{ json: { chat_id: Number($env.RAFITA_CHAT_ID || '0'), text: r.text,\n  parse_mode: 'Markdown', disable_web_page_preview: true,\n  reply_markup: fila.length ? { inline_keyboard: [fila] } : undefined } }];"
-      },
-      "id": "b2000001-0000-4000-8000-000000000004",
-      "name": "Mensaje Telegram",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        660,
-        0
-      ]
-    },
-    {
-      "parameters": {
-        "operation": "call_workflow",
-        "source": "database",
-        "workflowId": {
-          "value": "__SUB__:Rafita · Sub · Telegram"
-        },
-        "mode": "once",
-        "options": {
-          "waitForSubWorkflow": true
-        }
-      },
-      "id": "b2000001-0000-4000-8000-000000000005",
-      "name": "Enviar Telegram",
-      "type": "n8n-nodes-base.executeWorkflow",
-      "typeVersion": 1.1,
-      "position": [
-        880,
-        0
-      ],
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 2000,
-      "onError": "continueRegularOutput"
-    },
-    {
-      "parameters": {
-        "operation": "call_workflow",
-        "source": "database",
-        "workflowId": {
-          "value": "__SUB__:Rafita · Sub · Autenticación"
-        },
-        "mode": "once",
-        "options": {
-          "waitForSubWorkflow": true
-        }
-      },
-      "id": "b2000001-0000-4000-8000-000000000006",
-      "name": "Firmar voz",
-      "type": "n8n-nodes-base.executeWorkflow",
-      "typeVersion": 1.1,
-      "position": [
-        1100,
-        0
-      ],
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 2000
-    },
-    {
-      "parameters": {
-        "method": "POST",
-        "url": "={{ ($env.RAFITA_URL || 'http://rafita-agent-core:8000') + '/automation/send-voice' }}",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "X-Webhook-Signature",
-              "value": "={{ $json.signature }}"
-            }
-          ]
-        },
-        "sendBody": true,
-        "contentType": "raw",
-        "rawContentType": "application/json",
-        "body": "={{ $json.body }}",
-        "options": {
-          "timeout": 600000
-        }
-      },
-      "id": "b2000001-0000-4000-8000-000000000007",
-      "name": "Rafita voz",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        1320,
-        0
-      ],
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 2000,
-      "onError": "continueRegularOutput"
-    },
-    {
-      "parameters": {
-        "mode": "runOnceForAllItems",
-        "jsCode": "// Contexto del informe de ejecucion (D14): la firma y el POST\n// viven en Rafita · Sub · Logs; aqui solo se monta el report.\nconst j = $input.first().json;\nconst error = j && j.error;\nreturn [{ json: { report: {\n  execution_id: $execution.id,\n  workflow: $workflow.name,\n  status: error ? 'error' : 'ok',\n  severity: error ? 'error' : 'info',\n  error: error ? String(error.message || error.description || JSON.stringify(error)).slice(0, 400) : undefined,\n  finished_at: new Date().toISOString(),\n} } }];"
-      },
-      "id": "b2000001-0000-4000-8000-0000000000E1",
-      "name": "Firmar informe",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        440,
-        240
-      ]
-    },
-    {
-      "parameters": {
-        "operation": "call_workflow",
-        "source": "database",
-        "workflowId": {
-          "value": "__SUB__:Rafita · Sub · Logs"
-        },
-        "mode": "once",
-        "options": {
-          "waitForSubWorkflow": true
-        }
-      },
-      "id": "b2000001-0000-4000-8000-0000000000E2",
-      "name": "Reportar a Rafita",
-      "type": "n8n-nodes-base.executeWorkflow",
-      "typeVersion": 1.1,
-      "position": [
-        660,
-        240
-      ],
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 2000,
-      "onError": "continueRegularOutput"
-    },
-    {
-      "parameters": {
-        "httpMethod": "POST",
-        "path": "manual-briefing",
-        "responseMode": "onReceived",
-        "options": {}
-      },
-      "id": "c4a12c0d-e8ed-4a3b-91bf-eb60c7990165",
-      "name": "Manual (chat)",
-      "type": "n8n-nodes-base.webhook",
-      "typeVersion": 2,
-      "position": [
-        -400,
-        -200
-      ]
-    },
-    {
-      "parameters": {
-        "jsCode": "// Payload de la peticion de nota de voz (mismo texto del briefing).\nconst briefing = $('Mensaje Telegram').first().json;\nreturn [{ json: { payload: { text: briefing.text, chat_id: briefing.chat_id } } }];",
-        "mode": "runOnceForAllItems"
-      },
-      "id": "d14-3d9478a91cdb5f5f",
-      "name": "Payload voz",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        860,
-        0
-      ]
+ "name": "Rafita · 1 Briefing · Contextual (08:00)",
+ "nodes": [
+  {
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "days",
+       "daysInterval": 1,
+       "triggerAtHour": 8,
+       "triggerAtMinute": 0
+      }
+     ]
     }
-  ],
-  "connections": {
-    "Cada dia 08:00": {
-      "main": [
-        [
-          {
-            "node": "Firmar HMAC",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Firmar HMAC": {
-      "main": [
-        [
-          {
-            "node": "Rafita briefing",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Rafita briefing": {
-      "main": [
-        [
-          {
-            "node": "Mensaje Telegram",
-            "type": "main",
-            "index": 0
-          },
-          {
-            "node": "Firmar informe",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Mensaje Telegram": {
-      "main": [
-        [
-          {
-            "node": "Enviar Telegram",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Enviar Telegram": {
-      "main": [
-        [
-          {
-            "node": "Payload voz",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Firmar voz": {
-      "main": [
-        [
-          {
-            "node": "Rafita voz",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Firmar informe": {
-      "main": [
-        [
-          {
-            "node": "Reportar a Rafita",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Manual (chat)": {
-      "main": [
-        [
-          {
-            "node": "Firmar HMAC",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Payload voz": {
-      "main": [
-        [
-          {
-            "node": "Firmar voz",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    }
+   },
+   "id": "b2000001-0000-4000-8000-000000000001",
+   "name": "Cada dia 08:00",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.2,
+   "position": [
+    0,
+    0
+   ]
   },
-  "settings": {
-    "executionOrder": "v1",
-    "errorWorkflow": "__SUB__:Rafita · Sub · Errores"
+  {
+   "parameters": {
+    "operation": "call_workflow",
+    "source": "database",
+    "workflowId": {
+     "value": "__SUB__:Rafita · Sub · Autenticación"
+    },
+    "mode": "once",
+    "options": {
+     "waitForSubWorkflow": true
+    }
+   },
+   "id": "b2000001-0000-4000-8000-000000000002",
+   "name": "Firmar HMAC",
+   "type": "n8n-nodes-base.executeWorkflow",
+   "typeVersion": 1.1,
+   "position": [
+    220,
+    0
+   ],
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 2000
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ ($env.RAFITA_URL || 'http://rafita-agent-core:8000') + '/automation/briefing' }}",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "X-Webhook-Signature",
+       "value": "={{ $json.signature }}"
+      }
+     ]
+    },
+    "sendBody": true,
+    "rawContentType": "application/json",
+    "body": "={{ $json.body }}",
+    "options": {
+     "timeout": 600000
+    },
+    "contentType": "raw"
+   },
+   "id": "b2000001-0000-4000-8000-000000000003",
+   "name": "Rafita briefing",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    440,
+    0
+   ],
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 2000,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "jsCode": "// Flag generico de silencio (calidad linea 68): solo avisa si el\n// backend enciende notify en la respuesta (fail-closed).\nconst r = $input.first().json;\nif (!r || r.notify !== true) { return []; }\n// Construye el mensaje de Telegram: botones URL o de accion (callback).\nconst fila = (r.buttons || []).map(b => b.callback\n  ? { text: b.text, callback_data: b.callback }\n  : { text: b.text, url: b.url });\nreturn [{ json: { chat_id: Number($env.RAFITA_CHAT_ID || '0'), text: r.text,\n  parse_mode: 'Markdown', disable_web_page_preview: true,\n  reply_markup: fila.length ? { inline_keyboard: [fila] } : undefined } }];"
+   },
+   "id": "b2000001-0000-4000-8000-000000000004",
+   "name": "Mensaje Telegram",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    660,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "operation": "call_workflow",
+    "source": "database",
+    "workflowId": {
+     "value": "__SUB__:Rafita · Sub · Telegram"
+    },
+    "mode": "once",
+    "options": {
+     "waitForSubWorkflow": true
+    }
+   },
+   "id": "b2000001-0000-4000-8000-000000000005",
+   "name": "Enviar Telegram",
+   "type": "n8n-nodes-base.executeWorkflow",
+   "typeVersion": 1.1,
+   "position": [
+    880,
+    0
+   ],
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 2000,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "operation": "call_workflow",
+    "source": "database",
+    "workflowId": {
+     "value": "__SUB__:Rafita · Sub · Autenticación"
+    },
+    "mode": "once",
+    "options": {
+     "waitForSubWorkflow": true
+    }
+   },
+   "id": "b2000001-0000-4000-8000-000000000006",
+   "name": "Firmar voz",
+   "type": "n8n-nodes-base.executeWorkflow",
+   "typeVersion": 1.1,
+   "position": [
+    1100,
+    0
+   ],
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 2000
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{ ($env.RAFITA_URL || 'http://rafita-agent-core:8000') + '/automation/send-voice' }}",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "X-Webhook-Signature",
+       "value": "={{ $json.signature }}"
+      }
+     ]
+    },
+    "sendBody": true,
+    "contentType": "raw",
+    "rawContentType": "application/json",
+    "body": "={{ $json.body }}",
+    "options": {
+     "timeout": 600000
+    }
+   },
+   "id": "b2000001-0000-4000-8000-000000000007",
+   "name": "Rafita voz",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1320,
+    0
+   ],
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 2000,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "jsCode": "// Contexto del informe de ejecucion (D14): la firma y el POST\n// viven en Rafita · Sub · Logs; aqui solo se monta el report.\nconst j = $input.first().json;\nconst error = j && j.error;\nreturn [{ json: { report: {\n  execution_id: $execution.id,\n  workflow: $workflow.name,\n  status: error ? 'error' : 'ok',\n  severity: error ? 'error' : 'info',\n  error: error ? String(error.message || error.description || JSON.stringify(error)).slice(0, 400) : undefined,\n  finished_at: new Date().toISOString(),\n} } }];"
+   },
+   "id": "b2000001-0000-4000-8000-0000000000E1",
+   "name": "Firmar informe",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    440,
+    240
+   ]
+  },
+  {
+   "parameters": {
+    "operation": "call_workflow",
+    "source": "database",
+    "workflowId": {
+     "value": "__SUB__:Rafita · Sub · Logs"
+    },
+    "mode": "once",
+    "options": {
+     "waitForSubWorkflow": true
+    }
+   },
+   "id": "b2000001-0000-4000-8000-0000000000E2",
+   "name": "Reportar a Rafita",
+   "type": "n8n-nodes-base.executeWorkflow",
+   "typeVersion": 1.1,
+   "position": [
+    660,
+    240
+   ],
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 2000,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "manual-briefing",
+    "responseMode": "onReceived",
+    "options": {},
+    "authentication": "headerAuth"
+   },
+   "id": "c4a12c0d-e8ed-4a3b-91bf-eb60c7990165",
+   "name": "Manual (chat)",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    -400,
+    -200
+   ],
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "UqOwiy8nxAxgQKB5",
+     "name": "rafita-webhook-token"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "// Payload de la peticion de nota de voz (mismo texto del briefing).\nconst briefing = $('Mensaje Telegram').first().json;\nreturn [{ json: { payload: { text: briefing.text, chat_id: briefing.chat_id } } }];",
+    "mode": "runOnceForAllItems"
+   },
+   "id": "d14-3d9478a91cdb5f5f",
+   "name": "Payload voz",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    860,
+    0
+   ]
   }
+ ],
+ "connections": {
+  "Cada dia 08:00": {
+   "main": [
+    [
+     {
+      "node": "Firmar HMAC",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Firmar HMAC": {
+   "main": [
+    [
+     {
+      "node": "Rafita briefing",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Rafita briefing": {
+   "main": [
+    [
+     {
+      "node": "Mensaje Telegram",
+      "type": "main",
+      "index": 0
+     },
+     {
+      "node": "Firmar informe",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Mensaje Telegram": {
+   "main": [
+    [
+     {
+      "node": "Enviar Telegram",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Enviar Telegram": {
+   "main": [
+    [
+     {
+      "node": "Payload voz",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Firmar voz": {
+   "main": [
+    [
+     {
+      "node": "Rafita voz",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Firmar informe": {
+   "main": [
+    [
+     {
+      "node": "Reportar a Rafita",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Manual (chat)": {
+   "main": [
+    [
+     {
+      "node": "Firmar HMAC",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Payload voz": {
+   "main": [
+    [
+     {
+      "node": "Firmar voz",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "errorWorkflow": "__SUB__:Rafita · Sub · Errores"
+ }
 }

@@ -40,6 +40,15 @@
     "jsonBody": "={{ { url: $json.url, acknowledged: true, output_format: 'vertical', target_clips: 5, clip_min_seconds: 25, clip_max_seconds: 60, captions: true } }}",
     "options": {
      "timeout": 120000
+    },
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "X-API-Key",
+       "value": "={{ $env.OPENSHORTS_API_KEY }}"
+      }
+     ]
     }
    },
    "id": "crear-trabajo",

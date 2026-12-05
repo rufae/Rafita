@@ -1,173 +1,180 @@
 {
-  "name": "Rafita · 7 Automatizacion · Ejecutable desde chat/voz",
-  "nodes": [
-    {
-      "parameters": {
-        "httpMethod": "POST",
-        "path": "ejemplo-rafita",
-        "options": {}
-      },
-      "id": "a1000002-0000-4000-8000-000000000001",
-      "name": "Webhook",
-      "type": "n8n-nodes-base.webhook",
-      "typeVersion": 2,
-      "position": [
-        0,
-        0
-      ]
-    },
-    {
-      "parameters": {
-        "mode": "runOnceForAllItems",
-        "jsCode": "// Aqui va tu logica: facturas, informes, lo que quieras.\n// En modo 'todos los items' se usa $input (no $json).\nconst primero = $input.first().json;\nconst datos = primero.body || primero;\nreturn [{ json: { success: true, message: 'Flujo de ejemplo ejecutado', recibido: datos } }];"
-      },
-      "id": "a1000002-0000-4000-8000-000000000002",
-      "name": "Procesar",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        220,
-        0
-      ]
-    },
-    {
-      "parameters": {
-        "httpMethod": "POST",
-        "path": "manual-ejecutable",
-        "responseMode": "onReceived",
-        "options": {}
-      },
-      "id": "daa3f68e-ba21-4b70-84eb-577db05f2110",
-      "name": "Manual (chat)",
-      "type": "n8n-nodes-base.webhook",
-      "typeVersion": 2,
-      "position": [
-        -400,
-        -200
-      ]
-    },
-    {
-      "parameters": {
-        "operation": "call_workflow",
-        "source": "database",
-        "workflowId": {
-          "value": "__SUB__:Rafita · Sub · Validación"
-        },
-        "mode": "once",
-        "options": {
-          "waitForSubWorkflow": true
-        }
-      },
-      "id": "d1400007-0000-4000-8000-0000000000a1",
-      "name": "Validación",
-      "type": "n8n-nodes-base.executeWorkflow",
-      "typeVersion": 1.1,
-      "position": [
-        110,
-        0
-      ],
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 2000
-    },
-    {
-      "parameters": {
-        "operation": "call_workflow",
-        "source": "database",
-        "workflowId": {
-          "value": "__SUB__:Rafita · Sub · IA"
-        },
-        "mode": "once",
-        "options": {
-          "waitForSubWorkflow": true
-        }
-      },
-      "id": "d1400007-0000-4000-8000-0000000000a2",
-      "name": "Sub · IA",
-      "type": "n8n-nodes-base.executeWorkflow",
-      "typeVersion": 1.1,
-      "position": [
-        440,
-        0
-      ],
-      "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 2000
-    },
-    {
-      "parameters": {
-        "jsCode": "// Respuesta final (esquema unico) con lo de Procesar + la IA (D14).\nconst ia = $input.first().json;\nconst base = $('Procesar').first().json;\nreturn [{ json: { ...base, ia } }];",
-        "mode": "runOnceForAllItems"
-      },
-      "id": "d1400007-0000-4000-8000-0000000000a3",
-      "name": "Respuesta",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        660,
-        0
-      ]
-    }
-  ],
-  "connections": {
-    "Webhook": {
-      "main": [
-        [
-          {
-            "node": "Validación",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Manual (chat)": {
-      "main": [
-        [
-          {
-            "node": "Procesar",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Validación": {
-      "main": [
-        [
-          {
-            "node": "Procesar",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Procesar": {
-      "main": [
-        [
-          {
-            "node": "Sub · IA",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Sub · IA": {
-      "main": [
-        [
-          {
-            "node": "Respuesta",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    }
+ "name": "Rafita · 7 Automatizacion · Ejecutable desde chat/voz",
+ "nodes": [
+  {
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "ejemplo-rafita",
+    "options": {}
+   },
+   "id": "a1000002-0000-4000-8000-000000000001",
+   "name": "Webhook",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    0,
+    0
+   ]
   },
-  "settings": {
-    "executionOrder": "v1",
-    "errorWorkflow": "__SUB__:Rafita · Sub · Errores"
+  {
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "jsCode": "// Aqui va tu logica: facturas, informes, lo que quieras.\n// En modo 'todos los items' se usa $input (no $json).\nconst primero = $input.first().json;\nconst datos = primero.body || primero;\nreturn [{ json: { success: true, message: 'Flujo de ejemplo ejecutado', recibido: datos } }];"
+   },
+   "id": "a1000002-0000-4000-8000-000000000002",
+   "name": "Procesar",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    220,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "manual-ejecutable",
+    "responseMode": "onReceived",
+    "options": {},
+    "authentication": "headerAuth"
+   },
+   "id": "daa3f68e-ba21-4b70-84eb-577db05f2110",
+   "name": "Manual (chat)",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    -400,
+    -200
+   ],
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "UqOwiy8nxAxgQKB5",
+     "name": "rafita-webhook-token"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "operation": "call_workflow",
+    "source": "database",
+    "workflowId": {
+     "value": "__SUB__:Rafita · Sub · Validación"
+    },
+    "mode": "once",
+    "options": {
+     "waitForSubWorkflow": true
+    }
+   },
+   "id": "d1400007-0000-4000-8000-0000000000a1",
+   "name": "Validación",
+   "type": "n8n-nodes-base.executeWorkflow",
+   "typeVersion": 1.1,
+   "position": [
+    110,
+    0
+   ],
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 2000
+  },
+  {
+   "parameters": {
+    "operation": "call_workflow",
+    "source": "database",
+    "workflowId": {
+     "value": "__SUB__:Rafita · Sub · IA"
+    },
+    "mode": "once",
+    "options": {
+     "waitForSubWorkflow": true
+    }
+   },
+   "id": "d1400007-0000-4000-8000-0000000000a2",
+   "name": "Sub · IA",
+   "type": "n8n-nodes-base.executeWorkflow",
+   "typeVersion": 1.1,
+   "position": [
+    440,
+    0
+   ],
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 2000
+  },
+  {
+   "parameters": {
+    "jsCode": "// Respuesta final (esquema unico) con lo de Procesar + la IA (D14).\nconst ia = $input.first().json;\nconst base = $('Procesar').first().json;\nreturn [{ json: { ...base, ia } }];",
+    "mode": "runOnceForAllItems"
+   },
+   "id": "d1400007-0000-4000-8000-0000000000a3",
+   "name": "Respuesta",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    660,
+    0
+   ]
   }
+ ],
+ "connections": {
+  "Webhook": {
+   "main": [
+    [
+     {
+      "node": "Validación",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Manual (chat)": {
+   "main": [
+    [
+     {
+      "node": "Procesar",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Validación": {
+   "main": [
+    [
+     {
+      "node": "Procesar",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Procesar": {
+   "main": [
+    [
+     {
+      "node": "Sub · IA",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Sub · IA": {
+   "main": [
+    [
+     {
+      "node": "Respuesta",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "errorWorkflow": "__SUB__:Rafita · Sub · Errores"
+ }
 }

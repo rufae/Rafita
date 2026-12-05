@@ -188,7 +188,7 @@ class _PostFalso:
     async def __aexit__(self, *args):
         return None
 
-    async def post(self, url, json=None):
+    async def post(self, url, json=None, headers=None):
         if self._excepcion:
             raise self._excepcion
         return self
@@ -201,6 +201,27 @@ class _PostFalso:
         if isinstance(self._cuerpo, Exception):
             raise self._cuerpo
         return self._cuerpo
+
+
+async def test_post_manda_el_header_de_auth(monkeypatch):
+    """Auditoria 2026-12: _post debe llevar X-N8N-Token (webhooks manual-*)."""
+    import sys
+    from types import SimpleNamespace
+
+    capturado = {}
+
+    class _Cliente(_PostFalso):
+        async def post(self, url, json=None, headers=None):
+            capturado.update(headers or {})
+            return await super().post(url, json=json)
+
+    cliente = _Cliente(cuerpo={})
+    monkeypatch.setitem(sys.modules, "httpx", SimpleNamespace(AsyncClient=lambda **k: cliente))
+    await orch._post("http://n8n/webhook/x", {})
+    assert (
+        capturado.get("X-N8N-Token")
+        == __import__("src.config", fromlist=["settings"]).settings.webhook_secret
+    )
 
 
 async def test_post_exito_con_mensaje_de_n8n(monkeypatch):

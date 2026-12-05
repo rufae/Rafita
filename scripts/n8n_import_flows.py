@@ -64,6 +64,9 @@ SUBS_PRIMERO = [
     "90-sub-validacion.json",
     "90-sub-ia.json",
     "90-sub-errores.json",
+    # El sub12 de OpenShorts se creo despues de este script: sin estar aqui,
+    # el marcador del flujo11 no se resuelve y el importador aborta.
+    "90-sub-openshorts-aprobacion.json",
 ]
 MARCADOR = "__SUB__:"
 
