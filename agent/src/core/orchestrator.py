@@ -227,6 +227,35 @@ def _ultimo_mensaje_tool(messages: list[dict[str, Any]]) -> str:
     return ""
 
 
+_SALUDO_RE = re.compile(
+    r"^\s*(?:hola|buen(?:as|os)?(?:\s+(?:dias|tardes|noches))?|hey|hi|hello|"
+    r"gracias?|vale|ok|perfecto|adios|chao|yo|listo)[.!\s]*$",
+    re.IGNORECASE,
+)
+_META_RESPUESTA_RE = re.compile(
+    r"^\s*(?:responde|contesta|d(?:i|í)game)?\s*"
+    r"(?:unicamente|solo|solamente)?\s*"
+    r"(?:con la palabra|con una palabra|la palabra|una palabra|palabra)",
+    re.IGNORECASE,
+)
+
+
+def _mensaje_trivial(texto: str) -> bool:
+    """Saludos, agradecimientos e instrucciones meta de respuesta pura.
+
+    Estos mensajes NO piden ninguna herramienta. Sin este guard, el
+    ranking por embeddings (umbral0.45) disparaba la cadena de reintentos
+    y el orquestador acababa FORZANDO una tool que nadie pidio: caso real
+    'Responde unicamente con la palabra: hola' -> score0.69 con
+    listar_skills ->3 llamadas al LLM (>10 min) y una tool ejecutada sin
+    que el usuario la pidiera (auditoria2026-12).
+    """
+    t = (texto or "").strip()
+    if not t or len(t.split()) > 8:
+        return False
+    return bool(_SALUDO_RE.match(t) or _META_RESPUESTA_RE.match(t))
+
+
 def _hallucination_risk(content: str, user_text: str) -> bool:
     """True si la respuesta afirma acciones o cita correos que no vinieron de tools."""
     texto = content or ""
@@ -672,7 +701,10 @@ async def _prepare_tool_phase(
             top_tools, top_score = [], 0.0
         top_tool = top_tools[0] if top_tools else None
         probable = top_tool is not None and top_score >= TOOL_RETRY_MIN_SCORE
-        if risk or probable:
+        # Guard trivial (auditoria2026-12): un saludo o una instruccion
+        # meta de respuesta pura no merece reintento NI fuerza de tool,
+        # aunque el embedding le dé score alto.
+        if risk or (probable and not _mensaje_trivial(text)):
             logger.warning(
                 "[ORCHESTRATOR] sin herramienta (riesgo=%s score=%.3f top=%s); reintentando",
                 risk,
