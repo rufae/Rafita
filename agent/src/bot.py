@@ -182,6 +182,7 @@ class RafitaBot:
         self._app.add_handler(CommandHandler("backup_zip", self._wrap(backup_zip_command)))
         self._app.add_handler(CommandHandler("openshorts", self._wrap(openshorts_command)))
         from src.handlers.chat import confirmar_command as _confirmar_command
+
         self._app.add_handler(CommandHandler("confirmar", self._wrap(_confirmar_command)))
 
         self._app.add_handler(CommandHandler("setup_google", self._wrap(setup_google_command)))
@@ -234,6 +235,7 @@ class RafitaBot:
 
     def _wrap(self, handler_fn: Callable) -> Callable:
         from src.utils.access_control import is_allowed_user
+
         async def wrapper(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Any:
             if not update.effective_user:
                 return

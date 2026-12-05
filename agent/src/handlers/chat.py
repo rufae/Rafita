@@ -1072,7 +1072,11 @@ async def _execute_tool(
     if func_name in HERRAMIENTAS_PELIGROSAS and not confirmado:
         import time as _time
 
-        _PENDIENTES[chat_id] = {"func": func_name, "args": args, "expira": _time.time() + PENDIENTE_TTL_S}
+        _PENDIENTES[chat_id] = {
+            "func": func_name,
+            "args": args,
+            "expira": _time.time() + PENDIENTE_TTL_S,
+        }
         logger.info("Tool peligrosa pendiente de confirmacion: %s (chat %s)", func_name, chat_id)
         return {
             "success": True,
