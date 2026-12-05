@@ -41,11 +41,23 @@ RESUMEN=""
 DETALLE=""
 
 # ── 1) pip-audit ─────────────────────────────────────────────────────────
-# Devuelve: nº de CVEs, "parcial" (sin transitivas, sin venv del sistema)
-# o "error". Con python3.12-venv instalado (instalador sudo) audita completo.
+# Paquetes sin wheel para py3.12 en el Dell: pip-audit no puede resolverlos
+# y aborta TODO el requirements. Se excluyen de la resolucion (no se
+# auditan esos dos; el resto del fichero sí). Si aparece otro nuevo, el
+# detalle del informe mostrara el error.
+PAQUETES_SIN_WHEEL="piper-tts mediapipe"
+
+# Devuelve: nº de CVEs o "error".
 _auditar_un_requirements() {
-  local req="$1" salida n
-  salida="$(pip-audit -r "$req" $IGNORADOS --format json --progress-spinner off 2>/dev/null)"
+  local req="$1" salida n tmp
+  tmp="$(mktemp)"
+  if [ -n "$PAQUETES_SIN_WHEEL" ]; then
+    grep -vE "^($(echo "$PAQUETES_SIN_WHEEL" | tr ' ' '|'))[<>=~ ]" "$req" >"$tmp" 2>/dev/null || cp "$req" "$tmp"
+  else
+    cp "$req" "$tmp"
+  fi
+  salida="$(pip-audit -r "$tmp" $IGNORADOS --format json --progress-spinner off 2>/dev/null)"
+  rm -f "$tmp"
   if [ -n "$salida" ]; then
     n="$(echo "$salida" | python3 -c "
 import json,sys
@@ -96,9 +108,9 @@ auditar_python() {
   if [ "$n_req" -eq 0 ]; then
     RESUMEN="$RESUMEN
 🐍 Python: sin requirements que auditar"
-  elif [ "$errores" -eq "$n_req" ]; then
+  elif [ "$errores" -gt 0 ]; then
     RESUMEN="$RESUMEN
-🐍 Python: 🔴 error al auditar ($errores/$n_req)"
+🐍 Python: 🔴 $errores/$n_req requirements con error de auditoría ($total CVEs en los demás)"
     FALLOS=1
   elif [ "$total" -gt 0 ]; then
     RESUMEN="$RESUMEN
