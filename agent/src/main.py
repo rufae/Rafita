@@ -315,6 +315,9 @@ class Application:
         from src.utils.meeting_brief import MeetingBriefWorker
 
         self._meeting_brief_worker = MeetingBriefWorker()
+        from src.utils.mail_followup import MailFollowupWorker
+
+        self._mail_followup_worker = MailFollowupWorker()
 
     async def _ensure_embedding_model(self) -> None:
         if settings.ollama_embed_host:
@@ -521,6 +524,7 @@ class Application:
         await self._infra_worker.start(self._shutdown_event)
         await self._heartbeat_worker.start(self._shutdown_event)
         await self._meeting_brief_worker.start(self._shutdown_event)
+        await self._mail_followup_worker.start(self._shutdown_event)
 
         asyncio.create_task(_catch_up_scan())
         asyncio.create_task(_health_monitor())
@@ -574,6 +578,7 @@ class Application:
         try:
             await self._heartbeat_worker.stop()
             await self._meeting_brief_worker.stop()
+            await self._mail_followup_worker.stop()
         except Exception as e:
             logger.error("Error stopping HeartbeatWorker: %s", e)
         try:

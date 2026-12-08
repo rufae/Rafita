@@ -34,6 +34,15 @@ modelos y tu día a día. Versionadas aquí; en el Dell viven en
 | 6i | `release-train.py` | viernes 17:00 | Commits desde el último tag → propuesta de release con changelog IA. `--publicar <repo>` crea el tag anotado y lo sube por SSH |
 | 8 | `meeting_brief.py` *(en el agente)* | cada30 min |1h antes de cada reunión: contexto (asistentes, últimos correos, notas de la bóveda) a Telegram |
 | 11 | `build_briefing` *(en el agente)* | briefing 08:00 | Ahora abre con **TU TOP 3 DE HOY** (agenda × tareas × correo) |
+| 5i | `mail_followup.py` *(en el agente)* | diario 18:00 | **Promesas sin cumplir** ("te lo paso…" +48h sin respuesta) y bandeja sin leer de +2d → Telegram |
+
+### Vigilancia de la propia vigilancia
+
+| # | Script | Cuándo | Qué hace |
+|---|--------|--------|----------|
+| 1v | `watchdog.py` | diario 23:15 | Los16 cron jobs + workflows de n8n + contenedores: **¿se apagó algo en silencio?** Alerta si algo no corrió. Los domingos, resumen verde |
+| 2v | `ci-watcher.py` | cada15 min | CI rojo en Rafita/CV-Web → Telegram en minutos (dedup por SHA) |
+| 4v | `disk-cleanup.sh` | domingo 03:30 | Docker huérfano, caches, outputs viejos — sólo basura segura. Informa lo recuperado |
 
 > La **5** depende de `.github/dependabot.yml` (ya instalado en tus10 repos).
 

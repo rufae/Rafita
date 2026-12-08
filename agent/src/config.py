@@ -177,6 +177,8 @@ class Settings(BaseSettings):
     # sin esto, CUALQUIER cuenta de Google entraba al agente y al vault.
     # Vacio = no se crean usuarios nuevos por Google.
     web_allowed_emails: str = Field("", alias="WEB_ALLOWED_EMAILS")
+    # Automatizacion5: hora del seguimiento de correo (promesas + sin leer)
+    mail_followup_time: str = Field("18:00", alias="MAIL_FOLLOWUP_TIME")
     web_admin_password: str = Field("", alias="WEB_ADMIN_PASSWORD")
     web_allow_registration: bool = Field(False, alias="WEB_ALLOW_REGISTRATION")
     google_web_client_id: str = Field("", alias="GOOGLE_WEB_CLIENT_ID")
