@@ -151,7 +151,32 @@ def main() -> int:
     else:
         notas.append(f"rag ✓ ({piezas['rag_ms']}ms, {piezas['rag_n']} resultados)")
 
-    # 3) TTS (token de la pagina de llamadas)
+    # 3) Bot de Telegram vivo: el polling debe haber empezado DESPUES del
+    # ultimo arranque del contenedor. Si initialize() fallo (red aun
+    # subiendo), el bot queda mudo en silencio: todo lo demas (briefings,
+    # avisos) va directo por la API y nadie lo notaria.
+    out = subprocess.run(
+        ["docker", "inspect", "-f", "{{.State.StartedAt}}", "rafita-agent-core"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    arranque = out.stdout.strip()
+    out = subprocess.run(
+        ["docker", "logs", "--since", arranque or "1h", "rafita-agent-core"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    if "polling started" not in (out.stdout + out.stderr):
+        problemas.append(
+            "bot MUDO: sin 'polling started' desde el arranque "
+            f"({arranque or '?'}) — Telegram no entregaría mensajes"
+        )
+    else:
+        notas.append("bot ✓ (polling desde el arranque)")
+
+    # 4) TTS (token de la pagina de llamadas)
     token_llamada = comun.leer_env("VOICE_CALL_TOKEN")
     if token_llamada:
         status, cuerpo, _ = _req(

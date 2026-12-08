@@ -179,6 +179,10 @@ class Settings(BaseSettings):
     web_allowed_emails: str = Field("", alias="WEB_ALLOWED_EMAILS")
     # Automatizacion5: hora del seguimiento de correo (promesas + sin leer)
     mail_followup_time: str = Field("18:00", alias="MAIL_FOLLOWUP_TIME")
+    # Automatizacion5b: descarga de adjuntos a la boveda
+    mail_attachments_time: str = Field("16:00", alias="MAIL_ATTACHMENTS_TIME")
+    # Automatizacion6: retro semanal de productividad (domingos)
+    weekly_retro_time: str = Field("21:30", alias="WEEKLY_RETRO_TIME")
     web_admin_password: str = Field("", alias="WEB_ADMIN_PASSWORD")
     web_allow_registration: bool = Field(False, alias="WEB_ALLOW_REGISTRATION")
     google_web_client_id: str = Field("", alias="GOOGLE_WEB_CLIENT_ID")

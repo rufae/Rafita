@@ -253,13 +253,15 @@ if [ "$FALLOS" -eq 0 ]; then
   INFORME="$INFORME
 —
 ✅ Sin novedades criticas"
-else
-  INFORME="$INFORME
-—
-🔴 Revisar los puntos marcados"
 fi
 
 echo "$INFORME"
 log_lab barrido-seguridad "fallos=$FALLOS"
-enviar_aviso "$INFORME" || echo "ERROR: aviso no enviado" >&2
+# Silencio cuando todo esta limpio (2026-12): el informe completo se
+# queda en el log; a Telegram solo llegan los HALLAZGOS.
+if [ "$FALLOS" -ne 0 ]; then
+  enviar_aviso "$INFORME" || echo "ERROR: aviso no enviado" >&2
+else
+  echo "→ limpio: silencio (informe en el log)"
+fi
 exit "$FALLOS"

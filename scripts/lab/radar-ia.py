@@ -18,6 +18,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))
 import comun  # noqa: E402
@@ -292,7 +293,27 @@ def main() -> int:
         cuerpo,
     )
     print(texto)
-    return 0 if comun.enviar_aviso(texto) else 1
+
+    # Modo digest (2026-12): NO se envia como mensaje propio — se guarda
+    # para que el briefing de las08:00 lo incluya como seccion. Un solo
+    # mensaje por manana en vez de radar+state+briefing.
+    # En el contenedor /data es el montaje; en el host (cron) es <repo>/data
+    # (el MISMO directorio montado en /data del agente). radar-ia.py vive en
+    # <repo>/scripts/lab/ -> parents[2] es la raiz del repo.
+    repo_data = Path(__file__).resolve().parents[2] / "data"
+    if repo_data.is_dir():
+        digest = repo_data / "radar-ia-ultimo.txt"
+    else:
+        digest = Path("/data/radar-ia-ultimo.txt")
+    try:
+        digest.write_text(datetime.now().strftime("%Y-%m-%d") + "\n" + texto, encoding="utf-8")
+    except OSError as e:
+        print(f"(no pude escribir el digest: {e})", file=sys.stderr)
+
+    if "--enviar" in sys.argv:
+        return 0 if comun.enviar_aviso(texto) else 1
+    print("digest guardado para el briefing (usa --enviar para probar)")
+    return 0
 
 
 if __name__ == "__main__":

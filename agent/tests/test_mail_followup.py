@@ -69,6 +69,16 @@ async def test_promesa_con_respuesta_no_alerta():
     assert await worker._promesas_pendientes(gmail) == []
 
 
+async def test_enviado_sin_formula_de_promesa_aun_se_consulta():
+    """El 'pass' del filtro: sin formula clara, aun asi se mira el hilo."""
+    enviado = dict(_enviado(3))
+    enviado["snippet"] = "un saludo cordial, sin compromiso"
+    gmail = _GmailFalso([enviado], respuestas=[])
+    worker = mf.MailFollowupWorker()
+    # sin respuesta en el hilo -> sigue siendo pendiente (conservador)
+    assert len(await worker._promesas_pendientes(gmail)) == 1
+
+
 async def test_promesa_reciente_no_alerta_aun():
     gmail = _GmailFalso([_enviado(1)], respuestas=[])
     worker = mf.MailFollowupWorker()

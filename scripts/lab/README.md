@@ -43,6 +43,30 @@ modelos y tu día a día. Versionadas aquí; en el Dell viven en
 | 1v | `watchdog.py` | diario 23:15 | Los16 cron jobs + workflows de n8n + contenedores: **¿se apagó algo en silencio?** Alerta si algo no corrió. Los domingos, resumen verde |
 | 2v | `ci-watcher.py` | cada15 min | CI rojo en Rafita/CV-Web → Telegram en minutos (dedup por SHA) |
 | 4v | `disk-cleanup.sh` | domingo 03:30 | Docker huérfano, caches, outputs viejos — sólo basura segura. Informa lo recuperado |
+| 4e | `git-mirror.sh` | jueves 04:30 | Espejo `--mirror` de tus11 repos en `~/git-mirror`: si pierdes la cuenta o GitHub cae, tu código sigue en el Dell |
+
+### Los workers del agente (en el proceso, sin cron)
+
+| Worker | Cuándo | Qué hace |
+|---|---|---|
+| `mail_attachments` | diario 16:00 | Adjuntos de correo → `inbox/adjuntos/` en la bóveda + nota indexable al RAG |
+| `weekly_retro` | domingos 21:30 | **Tu semana en números**: commits, correos, agenda — redactado con IA |
+| `mail_followup` | diario 18:00 | Promesas sin cumplir + bandeja sin leer |
+| `meeting_brief` | cada30 min | Contexto1h antes de cada reunión |
+
+> **Auto-merge de Dependabot**: `.github/workflows/dependabot-auto-merge.yml`
+> en tus10 repos — *patch* + CI verde → merge automático (los minors
+> siguen a tu revisión con `deps-ia.py` los martes).
+
+## 📉 Reducción de ruido (2026-12)
+
+Un día normal = **1 mensaje** (el briefing de08:00, que ya incluye el
+**radar IA** como sección):
+
+- `radar-ia` deja de enviar: escribe digest → el briefing lo integra.
+- `state-of-the-lab`: **sólo alertas** (CI rojo, disco, backups, docker).
+- `watchdog`: sin "verde" dominical (silencio = bien).
+- `barrido-seguridad`: sólo envía con hallazgos (el informe ✅ va al log).
 
 > La **5** depende de `.github/dependabot.yml` (ya instalado en tus10 repos).
 

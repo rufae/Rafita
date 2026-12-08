@@ -274,7 +274,6 @@ def revisar_docker() -> list[str]:
 
 def main() -> int:
     problemas = revisar_cron() + revisar_n8n() + revisar_docker()
-    hoy_es_domingo = datetime.now().weekday() == 6
 
     if problemas:
         texto = (
@@ -286,13 +285,15 @@ def main() -> int:
         comun.enviar_aviso(texto)
         return 1
 
+    # Silencio = bien (2026-12): el "verde" era ruido semanal; se queda
+    # en el log. Con --verde se puede forzar para comprobar que vive.
     resumen = (
         "🛡️ Watchdog — todo encendido: "
         f"{len(JOBS_ESPERADOS)} jobs de cron al día, n8n disparando, "
         f"{len(CONTENEDORES_CLAVE)} contenedores OK"
     )
     print(resumen)
-    if hoy_es_domingo or "--verde" in sys.argv:
+    if "--verde" in sys.argv:
         comun.enviar_aviso(resumen)
     return 0
 

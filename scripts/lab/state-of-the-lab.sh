@@ -139,9 +139,16 @@ fi
 echo "$MENSAJE"
 log_lab state-of-the-lab "run ok"
 
-if enviar_aviso "$MENSAJE"; then
-  echo "→ enviado a Telegram"
+# Modo alertas (2026-12): sin novedades NO se envia — el briefing de las
+# 08:00 ya es el unico mensaje de manana. Aqui solo entran LOS PROBLEMAS
+# (CI rojo, disco lleno, backups, docker, certs).
+if echo "$MENSAJE" | grep -qE "🔴|ALERTA|⚠ AVISO|ROJOS"; then
+  if enviar_aviso "$MENSAJE"; then
+    echo "→ alerta enviada a Telegram"
+  else
+    echo "→ ERROR al enviar" >&2
+    exit 1
+  fi
 else
-  echo "→ ERROR al enviar" >&2
-  exit 1
+  echo "→ sin alertas: silencio (el briefing cubre la manana)"
 fi

@@ -14,6 +14,7 @@ import json
 import time
 import unicodedata
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -645,6 +646,24 @@ BRIEFING_PROMPT = (
 )
 
 
+def _radar_ia_hoy() -> str:
+    """Digest que escribe scripts/lab/radar-ia.py si es de hoy (2026-12).
+
+    El radar deja de ser un mensaje propio: sus novedades van como
+    seccion del briefing para que la manana sea UN solo mensaje.
+    """
+    try:
+        ruta = Path("/data/radar-ia-ultimo.txt")
+        if not ruta.is_file():
+            return ""
+        lineas = ruta.read_text(encoding="utf-8").splitlines()
+        if not lineas or lineas[0] != datetime.now(ZoneInfo(settings.timezone)).date().isoformat():
+            return ""
+        return "\n".join(lineas[1:]).strip()
+    except (OSError, ValueError):
+        return ""
+
+
 async def build_briefing() -> dict[str, Any]:
     """Briefing ejecutivo listo para n8n (texto + botones URL/callback)."""
     agenda, tareas, correo, events = await _agenda_tasks_mail()
@@ -674,7 +693,15 @@ async def build_briefing() -> dict[str, Any]:
     desde_ayer = await _desde_ayer()
     if desde_ayer:
         raw = "%s\n\n%s" % (desde_ayer, raw)
+    radar_ia = _radar_ia_hoy()
+    if radar_ia:
+        raw = "%s\n\nNOVEDADES DE IA DEL RADAR:\n%s" % (raw, radar_ia)
     prompt = BRIEFING_PROMPT % settings.assistant_name
+    if radar_ia:
+        prompt += (
+            " Ademas te doy NOVEDADES DE IA DEL RADAR: incluye las2-3 mas "
+            "relevantes en una seccion *📡 IA*,1 linea cada una con su enlace."
+        )
     if weekend:
         prompt += (
             " Es FIN DE SEMANA: modo resumen (maximo 8 lineas; omite el listado "
