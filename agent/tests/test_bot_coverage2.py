@@ -183,7 +183,10 @@ def test_polling_status_branches():
     assert bot.polling_status() == {"status": "ok"}
 
 
-async def test_send_proactive_message_paths():
+async def test_send_proactive_message_paths(monkeypatch):
+    # este test prueba el ENVIO; la capa de buffer (noche/agrupador) se
+    # cubre en test_avisos.py
+    monkeypatch.setattr(RafitaBot, "_en_buffer_si_corresponde", staticmethod(lambda text: False))
     bot = make_bot()
     assert await bot.send_proactive_message(1, "hola") is False
 

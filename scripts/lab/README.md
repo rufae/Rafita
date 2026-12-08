@@ -58,6 +58,15 @@ modelos y tu día a día. Versionadas aquí; en el Dell viven en
 > en tus10 repos — *patch* + CI verde → merge automático (los minors
 > siguen a tu revisión con `deps-ia.py` los martes).
 
+### Meta y seguridad del lab
+
+| # | Script | Cuándo | Qué hace |
+|---|--------|--------|----------|
+| 6m | `meta-auditoria.py` | día1 09:30 | **¿Cuáles te sirven?** — ejecuciones y alertas de cada automatización en30 días + propuestas de apagar las que nunca aportan |
+| 7m | `errores-agente.py` | viernes 18:30 | Diario de errores de la semana de Rafita: se repiten, gravedad y **acción de arreglo** (con IA local) |
+| 8m | `vault-secrets.sh` | miércoles 05:30 | `gitleaks` sobre tu bóveda (que crece sola): tokens pegados en notas → aviso con fichero:línea |
+| 5v | `flush-avisos.sh` | cada10 min | Agrupador: si hubo ráfaga de avisos, los envía como UN mensaje |
+
 ## 📉 Reducción de ruido (2026-12)
 
 Un día normal = **1 mensaje** (el briefing de08:00, que ya incluye el
@@ -67,6 +76,20 @@ Un día normal = **1 mensaje** (el briefing de08:00, que ya incluye el
 - `state-of-the-lab`: **sólo alertas** (CI rojo, disco, backups, docker).
 - `watchdog`: sin "verde" dominical (silencio = bien).
 - `barrido-seguridad`: sólo envía con hallazgos (el informe ✅ va al log).
+
+### Modo noche + agrupador (capa `avisos.py`)
+
+Todos los avisos (scripts Y workers del agente) pasan por UNA capa:
+
+1. **Críticos → siempre directo**:🚨 smoke, watchdog, ALERTA de backups,
+   reuniones, CI rojo.
+2. **De noche (23:00-08:00) → buffer**: el briefing de08:00 lo recoge
+   como sección *📦 Noche* y lo vacía.
+3. **Ráfaga de día (<3 min entre avisos) → buffer**; el `flush-avisos`
+   (cada10 min) los envía agrupados.
+
+La lógica vive en `avisos.py` (la MISMA para bash y Python — sin
+duplicar reglas).
 
 > La **5** depende de `.github/dependabot.yml` (ya instalado en tus10 repos).
 

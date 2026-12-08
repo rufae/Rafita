@@ -36,9 +36,16 @@ _env_de_telegram() {
   [ -n "${TG_TOKEN:-}" ] && [ -n "${TG_CHAT:-}" ]
 }
 
-# enviar_aviso <texto> — envia a Telegram (maximo 4096 chars, se trunca).
+# enviar_aviso <texto> — capa unica: criticos directo; de noche o en
+# ráfaga, al buffer (automatizaciones1 y5). La logica vive en avisos.py
+# (la MISMA para bash y python — sin duplicar reglas).
 enviar_aviso() {
-  local texto="$1"
+  local texto="$1" destino
+  destino="$(python3 "$LAB_DIR/avisos.py" decide "$texto" 2>/dev/null || echo directo)"
+  if [ "$destino" = "buffer" ]; then
+    python3 "$LAB_DIR/avisos.py" poner "$texto" 2>/dev/null || true
+    return 0
+  fi
   if [ -z "${TG_TOKEN:-}" ] || [ -z "${TG_CHAT:-}" ]; then
     if ! _env_de_telegram; then
       echo "aviso: sin TELEGRAM_TOKEN/RAFITA_CHAT_ID en el .env" >&2
@@ -46,10 +53,12 @@ enviar_aviso() {
     fi
   fi
   texto="${texto:0:4000}"
-  curl -sS --max-time 25 -X POST "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
+  if curl -sS --max-time 25 -X POST "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
     --data-urlencode "chat_id=${TG_CHAT}" \
     --data-urlencode "text=${texto}" \
-    --data-urlencode "disable_web_page_preview=true" >/dev/null
+    --data-urlencode "disable_web_page_preview=true" >/dev/null; then
+    python3 "$LAB_DIR/avisos.py" marcar 2>/dev/null || true
+  fi
 }
 
 # log_lab <nombre> <mensaje> — log local rotable a mano (sin crecer mucho).

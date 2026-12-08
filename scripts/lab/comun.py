@@ -45,7 +45,7 @@ def credenciales_telegram() -> tuple[str, str]:
     return token, chat
 
 
-def enviar_aviso(texto: str) -> bool:
+def _enviar_directo(texto: str) -> bool:
     token, chat = credenciales_telegram()
     if not token or not chat:
         print("aviso: sin TELEGRAM_TOKEN/RAFITA_CHAT_ID en el .env", flush=True)
@@ -64,3 +64,14 @@ def enviar_aviso(texto: str) -> bool:
     except (urllib.error.URLError, TimeoutError) as e:
         print(f"aviso: fallo al enviar ({e})", flush=True)
         return False
+
+
+def enviar_aviso(texto: str) -> bool:
+    """Punto unico de envio: criticos directo; de noche o en ráfaga, al
+    buffer (automatizaciones1 y5: modo noche + agrupador)."""
+    try:
+        import avisos
+
+        return avisos.enviar_o_buffer(texto, _enviar_directo)
+    except ImportError:
+        return _enviar_directo(texto)

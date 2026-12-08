@@ -646,6 +646,29 @@ BRIEFING_PROMPT = (
 )
 
 
+def _avisos_noche(ruta=None) -> str:
+    """Buffer de avisos de la noche (automatizaciones1 y5): lo vacia
+    el briefing para que nada se quede sin ver."""
+    candidatas = (
+        [ruta]
+        if ruta is not None
+        else [
+            Path("/data") / "avisos-buffer.txt",
+            Path(__file__).resolve().parents[3] / "data" / "avisos-buffer.txt",
+        ]
+    )
+    try:
+        for cand in candidatas:
+            if cand.is_file():
+                contenido = cand.read_text(encoding="utf-8").strip()
+                if contenido:
+                    cand.unlink(missing_ok=True)
+                    return contenido
+        return ""
+    except (OSError, ValueError):
+        return ""
+
+
 def _radar_ia_hoy() -> str:
     """Digest que escribe scripts/lab/radar-ia.py si es de hoy (2026-12).
 
@@ -696,11 +719,26 @@ async def build_briefing() -> dict[str, Any]:
     radar_ia = _radar_ia_hoy()
     if radar_ia:
         raw = "%s\n\nNOVEDADES DE IA DEL RADAR:\n%s" % (raw, radar_ia)
+    avisos_noche = _avisos_noche()
+    if avisos_noche:
+        raw = (
+            "%s\n\nAVISOS ACUMULADOS DE NOCHE (resume lo importante en una seccion *📦 Noche*):\n%s"
+            % (
+                raw,
+                avisos_noche,
+            )
+        )
     prompt = BRIEFING_PROMPT % settings.assistant_name
     if radar_ia:
         prompt += (
             " Ademas te doy NOVEDADES DE IA DEL RADAR: incluye las2-3 mas "
             "relevantes en una seccion *📡 IA*,1 linea cada una con su enlace."
+        )
+    if avisos_noche:
+        prompt += (
+            " Tambien te doy AVISOS ACUMULADOS DE NOCHE: si hay, incluye "
+            "UNA seccion *📦 Noche* con lo mas relevante (maximo4 lineas); "
+            "si no aportan nada, omite la seccion."
         )
     if weekend:
         prompt += (

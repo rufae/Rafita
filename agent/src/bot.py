@@ -384,16 +384,44 @@ class RafitaBot:
             return {"status": "error", "detail": "polling task not running"}
         return {"status": "ok"}
 
+    @staticmethod
+    def _en_buffer_si_corresponde(text: str) -> bool:
+        """Capa avisos (automatizaciones1 y5): de noche o en ráfaga, un
+        aviso NO critico va al buffer; el briefing de08:00 lo resume."""
+        import sys
+        from pathlib import Path
+
+        ruta_lab = "/workspace/scripts/lab"
+        if Path(ruta_lab, "avisos.py").is_file() and ruta_lab not in sys.path:
+            sys.path.insert(0, ruta_lab)
+        try:
+            import avisos
+        except ImportError:
+            return False
+        if avisos.decidir(text) == "buffer":
+            avisos.poner_en_buffer(text)
+            logger.info("Aviso en buffer (noche/agrupador): %s", text[:70])
+            return True
+        return False
+
     async def send_proactive_message(self, chat_id: int, text: str) -> bool:
         if not self._app:
             logger.warning("Bot not initialized, cannot send proactive message")
             return False
+        if self._en_buffer_si_corresponde(text):
+            return True
         try:
             await self._app_started.wait()
             from src.utils.telegram_fmt import send_md
 
             await send_md(self._app.bot, chat_id, text)
             logger.info("Proactive message sent to chat %d", chat_id)
+            try:
+                import avisos
+
+                avisos.marcar_directo()
+            except Exception as e:  # noqa: BLE001
+                logger.debug("marcar_directo no disponible: %s", e)
             return True
         except Exception as e:
             logger.warning(
