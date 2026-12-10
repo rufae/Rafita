@@ -138,7 +138,14 @@ def probar(host: str, modelo: str) -> dict:
     threading.Thread(target=vigilar, daemon=True).start()
 
     try:
-        # 1) latencia + velocidad con el primer canario
+        # 0) precalentar: la PRIMERA llamada paga la carga del modelo (de
+        # decenas de segundos) — se descarta para no subestimar la velocidad.
+        try:
+            _chat(host, modelo, "di OK", 16)
+        except Exception:  # noqa: BLE001
+            pass
+
+        # 1) latencia + velocidad con el primer canario (ya caliente)
         texto0, seg0, tokens0 = _chat(host, modelo, CANARIOS[0], 200)
         resultado["latencia_s"] = round(seg0, 1)
         resultado["tok_s"] = round(tokens0 / seg0, 2) if seg0 else 0
@@ -221,9 +228,23 @@ def es_host_dell(host: str) -> bool:
 
 
 def main() -> int:
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    flags = [a for a in sys.argv[1:] if a.startswith("--")]
+    args: list[str] = []
+    flags: list[str] = []
     host = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
+    saltar = False
+    for a in sys.argv[1:]:
+        if saltar:
+            saltar = False
+            continue
+        if a == "--host":
+            saltar = True
+            continue
+        if a.startswith("--"):
+            flags.append(a)
+            continue
+        args.append(a)
+
+    # recoger el valor de --host si vino como argumento
     for i, a in enumerate(sys.argv):
         if a == "--host" and i + 1 < len(sys.argv):
             host = sys.argv[i + 1]
