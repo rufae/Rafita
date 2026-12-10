@@ -1,22 +1,23 @@
 #!/usr/bin/env python3
-"""Automatizacion 1 — Radar semanal de modelos para tu hardware.
+"""Automatizacion1 (evolucion) — Radar de modelos: evaluador comparativo.
 
-1. Lee el catalogo de Ollama y elige el modelo NO probado mas reciente
-   (o uno de la lista de candidatos si la hay).
-2. Lo descarga en el Dell, lo mide de verdad: latencia, tok/s, RAM pico
-   y 3 respuestas canario (para que el usuario juzgue la calidad).
-3. Lo borra y anade el resultado al historial. Informe a Telegram.
+Descarga y mide candidatos contra UN backend (Dell por defecto, o la
+torre GPU con --host) y genera una TABLA COMPARATIVA con el historial:
+latencia, tok/s, RAM y calidad (canarios). Recomienda el mejor para ti.
 
-Uso:
-  radar-modelos.py            # auto: elige candidato
-  radar-modelos.py <nombre>   # prueba un modelo concreto
+  radar-modelos.py                     # auto: candidatos sin probar en el Dell
+  radar-modelos.py --host http://IP:11434   # probar contra la torre GPU
+  radar-modelos.py qwen4:35b-a3b       # uno concreto
+  radar-modelos.py --todos             # TODOS los candidatos (una pasada)
+
+Los resultados se acumulan en ~/lab-logs/modelos-historial.json:
+la recomendacion cruza todos los hosts y todos los intentos.
 """
 
 from __future__ import annotations
 
 import json
 import os
-import re
 import subprocess
 import sys
 import threading
@@ -28,188 +29,279 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import comun  # noqa: E402
 
 HISTORIAL = Path.home() / "lab-logs" / "modelos-historial.json"
-OLLAMA = os.environ.get("OLLAMA_BIN", "ollama")
-OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
-LIMITE_HISTORIAL = 30
+CANDIDATOS = Path(__file__).resolve().parent / "modelos-candidatos.txt"
+
+# Candidatos pensados para tu caso: Dell CPU (31GB) y torre GPU (12GB).
+CANDIDATOS_DEFAULT = """\
+gpt-oss:20b
+gemma4:12b
+qwen4:35b-a3b
+qwen3.5:14b
+"""
+
+OLLAMA_BIN = os.environ.get("OLLAMA_BIN", "ollama")
+LIMITE_HISTORIAL = 40
 
 CANARIOS = [
     "En una frase, que es un RAG y para que sirve.",
-    "Tengo un servidor con12 cores y32 GB de RAM. Que modelo local de8B o menos me conviene para un chat con herramientas? Responde en2 lineas.",
+    "Tengo un servidor con12 cores y32 GB de RAM. Que modelo local me "
+    "conviene para un chat con herramientas? Responde en2 lineas.",
     "Escribe un comando curl que haga un POST con JSON a una URL. Solo el comando.",
 ]
 
 
 def _get(url: str, timeout: int = 20) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": "rafita-radar-modelos/1.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "rafita-radar/2.0"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read()
 
 
-def modelos_catalogo() -> list[str]:
-    """Nombres del catalogo publico de Ollama (orden: mas destacados)."""
-    try:
-        html = _get("https://ollama.com/library").decode("utf-8", "ignore")
-    except Exception as e:  # noqa: BLE001
-        print(f"catalogo no disponible: {e}", file=sys.stderr)
-        return []
-    vistos: list[str] = []
-    for nombre in re.findall(r'href="/library/([a-z0-9.\-]+)"', html):
-        if nombre not in vistos and not nombre.startswith("library"):
-            vistos.append(nombre)
-    return vistos
-
-
-def elegir_candidato(historial: dict) -> str | None:
-    probados = set(historial.get("modelos", {}).keys())
-    for nombre in modelos_catalogo():
-        if nombre in probados:
-            continue
-        # descartar variantes raras
-        if any(x in nombre for x in ("embedding", "guard", "embed")):
-            continue
-        return nombre
-    return None
+def candidatos() -> list[str]:
+    if CANDIDATOS.is_file():
+        lineas = [
+            ln.strip()
+            for ln in CANDIDATOS.read_text(encoding="utf-8").splitlines()
+            if ln.strip() and not ln.startswith("#")
+        ]
+        if lineas:
+            return lineas
+    return [c for c in CANDIDATOS_DEFAULT.splitlines() if c.strip()]
 
 
 def memoria_usada_gb() -> float:
     try:
         for linea in Path("/proc/meminfo").read_text().splitlines():
             if linea.startswith("MemAvailable:"):
-                total = float(linea.split()[1]) / 1024 / 1024
-                return round(32 - total if total < 32 else 0, 1)
+                return round(31.5 - float(linea.split()[1]) / 1024 / 1024, 1)
     except Exception:  # noqa: BLE001, S110
         pass
     return 0.0
 
 
-def probar_modelo(modelo: str) -> dict:
-    resultado: dict = {"modelo": modelo, "fecha": time.strftime("%Y-%m-%d")}
+def _chat(host: str, modelo: str, prompt: str, max_tokens: int) -> tuple[str, float, int]:
+    """(texto, segundos, tokens) contra host/v1/chat/completions."""
+    t0 = time.time()
+    req = urllib.request.Request(
+        host.rstrip("/") + "/v1/chat/completions",
+        data=json.dumps(
+            {
+                "model": modelo,
+                "messages": [{"role": "user", "content": prompt}],
+                "max_tokens": max_tokens,
+                "reasoning_effort": "none",
+            }
+        ).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=600) as resp:
+        datos = json.loads(resp.read())
+    seg = time.time() - t0
+    texto = (datos["choices"][0]["message"].get("content") or "").strip()
+    tokens = datos.get("usage", {}).get("completion_tokens", 0)
+    return texto, seg, tokens
 
-    print(f"descargando {modelo}…")
-    pull = subprocess.run([OLLAMA, "pull", modelo], capture_output=True, text=True, timeout=1800)
-    if pull.returncode != 0:
-        resultado["error"] = (pull.stderr or pull.stdout)[-300:]
+
+def probar(host: str, modelo: str) -> dict:
+    print(f"  probando {modelo} contra {host}…")
+    resultado: dict = {
+        "modelo": modelo,
+        "host": host,
+        "fecha": time.strftime("%Y-%m-%d %H:%M"),
+    }
+
+    es_dell = "127.0.0.1" in host or "192.168.1.121" in host
+    # descarga en local; en la torre debe existir ya (si no, error claro)
+    try:
+        if es_dell:
+            pull = subprocess.run(
+                [OLLAMA_BIN, "pull", modelo],
+                capture_output=True,
+                text=True,
+                timeout=1800,
+            )
+            if pull.returncode != 0:
+                resultado["error"] = (pull.stderr or pull.stdout)[-300:]
+                return resultado
+    except Exception as e:  # noqa: BLE001
+        resultado["error"] = f"pull: {e}"
         return resultado
 
     # RAM pico durante la generacion
-    pico = {"mb": 0.0}
+    pico = {"gb": 0.0}
     parar = threading.Event()
 
     def vigilar() -> None:
         while not parar.is_set():
-            pico["mb"] = max(pico["mb"], memoria_usada_gb())
+            pico["gb"] = max(pico["gb"], memoria_usada_gb())
             time.sleep(1)
 
-    hilo = threading.Thread(target=vigilar, daemon=True)
-    hilo.start()
+    threading.Thread(target=vigilar, daemon=True).start()
 
-    # latencia + tok/s con la primera pregunta
-    t0 = time.time()
     try:
-        req = urllib.request.Request(
-            f"{OLLAMA_URL}/v1/chat/completions",
-            data=json.dumps(
-                {
-                    "model": modelo,
-                    "messages": [{"role": "user", "content": CANARIOS[0]}],
-                    "max_tokens": 200,
-                    "reasoning_effort": "none",
-                }
-            ).encode(),
-            headers={"Content-Type": "application/json"},
-        )
-        with urllib.request.urlopen(req, timeout=600) as resp:
-            datos = json.loads(resp.read())
-        latencia = time.time() - t0
-        uso = datos.get("usage", {})
-        tokens = uso.get("completion_tokens", 0)
-        texto = (datos["choices"][0]["message"].get("content") or "").strip()
-        resultado["carga_s"] = round(latencia, 1)
-        resultado["tok_s"] = round(tokens / latencia, 2) if latencia else 0
-        resultado["primeras_palabras"] = texto[:80]
+        # 1) latencia + velocidad con el primer canario
+        texto0, seg0, tokens0 = _chat(host, modelo, CANARIOS[0], 200)
+        resultado["latencia_s"] = round(seg0, 1)
+        resultado["tok_s"] = round(tokens0 / seg0, 2) if seg0 else 0
+        resultado["primeras_palabras"] = texto0[:80]
+
+        # 2) calidad: resto de canarios
+        respuestas = []
+        for canario in CANARIOS[1:]:
+            t, _, _ = _chat(host, modelo, canario, 220)
+            respuestas.append(t[:250])
+        resultado["canarios"] = respuestas
     except Exception as e:  # noqa: BLE001
         parar.set()
-        resultado["error"] = f"generacion: {e}"
+        resultado["error"] = str(e)[:300]
         return resultado
 
-    # canarios (calidad: el usuario juzga las respuestas)
-    respuestas = []
-    for canario in CANARIOS[1:]:
-        try:
-            req = urllib.request.Request(
-                f"{OLLAMA_URL}/v1/chat/completions",
-                data=json.dumps(
-                    {
-                        "model": modelo,
-                        "messages": [{"role": "user", "content": canario}],
-                        "max_tokens": 220,
-                        "reasoning_effort": "none",
-                    }
-                ).encode(),
-                headers={"Content-Type": "application/json"},
-            )
-            with urllib.request.urlopen(req, timeout=600) as resp:
-                datos = json.loads(resp.read())
-            respuestas.append((datos["choices"][0]["message"].get("content") or "").strip()[:250])
-        except Exception as e:  # noqa: BLE001
-            respuestas.append(f"(error: {e})")
     parar.set()
-    resultado["canarios"] = respuestas
-
-    # RAM pico
-    subprocess.run([OLLAMA, "stop", modelo], capture_output=True, timeout=120)
-    resultado["ram_pico_estimada_gb"] = pico["mb"]
+    resultado["ram_pico_gb"] = pico["gb"]
     return resultado
 
 
+def cargar_historial() -> dict:
+    if HISTORIAL.is_file():
+        try:
+            hist = json.loads(HISTORIAL.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            hist = {}
+        if "resultados" not in hist:
+            # migracion del formato viejo {"modelos": {nombre: datos}}
+            viejos = hist.get("modelos", {})
+            hist["resultados"] = list(viejos.values()) if isinstance(viejos, dict) else []
+        for r in hist["resultados"]:
+            # los resultados viejos se midieron siempre en el Dell
+            if "host" not in r:
+                r["host"] = "http://127.0.0.1:11434"
+        return hist
+    return {"resultados": []}
+
+
+def guardar(resultados: list[dict]) -> None:
+    hist = cargar_historial()
+    hist["resultados"].extend(resultados)
+    hist["resultados"] = hist["resultados"][-LIMITE_HISTORIAL:]
+    HISTORIAL.parent.mkdir(parents=True, exist_ok=True)
+    HISTORIAL.write_text(json.dumps(hist, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def _host_corto(host: str) -> str:
+    if "127.0.0.1" in host or "192.168.1.121" in host:
+        return "dell"
+    return "torre"
+
+
+def tabla_comparativa() -> str:
+    """Tabla de TODO lo probado (mejor intento por modelo+host)."""
+    hist = cargar_historial()
+    mejores: dict[tuple[str, str], dict] = {}
+    for r in hist.get("resultados", []):
+        if r.get("error"):
+            continue
+        clave = (r.get("modelo", "?"), r.get("host", "?"))
+        actual = mejores.get(clave)
+        if actual is None or r.get("tok_s", 0) > actual.get("tok_s", 0):
+            mejores[clave] = r
+    if not mejores:
+        return "(sin resultados aún)"
+
+    lineas = [f"{'modelo':22} {'host':16} {'tok/s':>7} {'lat':>6} {'RAM':>6}"]
+    for (modelo, host), r in sorted(mejores.items(), key=lambda kv: -kv[1].get("tok_s", 0)):
+        corto = _host_corto(host)
+        lineas.append(
+            f"{modelo:22} {corto:16} {r.get('tok_s', 0):7.1f} "
+            f"{r.get('latencia_s', '?')!s:>5}s {r.get('ram_pico_gb', '?')!s:>5}"
+        )
+    return "\n".join(lineas)
+
+
+def es_host_dell(host: str) -> bool:
+    return "127.0.0.1" in host or "192.168.1.121" in host
+
+
 def main() -> int:
-    modelo = sys.argv[1] if len(sys.argv) > 1 else None
-    historial = json.loads(HISTORIAL.read_text()) if HISTORIAL.is_file() else {"modelos": {}}
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    flags = [a for a in sys.argv[1:] if a.startswith("--")]
+    host = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
+    for i, a in enumerate(sys.argv):
+        if a == "--host" and i + 1 < len(sys.argv):
+            host = sys.argv[i + 1]
 
-    if not modelo:
-        modelo = elegir_candidato(historial)
-        if not modelo:
-            print("sin candidatos nuevos en el catalogo")
-            return 0
+    if args:
+        pendientes = args
+    else:
+        hist = cargar_historial()
+        probados = {
+            r.get("modelo")
+            for r in hist.get("resultados", [])
+            if r.get("host") == host and not r.get("error")
+        }
+        pendientes = [c for c in candidatos() if c not in probados]
+        if "--todos" in flags:
+            pendientes = candidatos()
 
-    ya_probado = historial["modelos"].get(modelo)
-    if ya_probado and "--force" not in sys.argv:
-        print(f"{modelo} ya esta probado ({ya_probado.get('fecha')}); usa --force para repetir")
+    if not pendientes:
+        print(f"todos los candidatos ya probados en {host} ✓")
+        print("\n" + tabla_comparativa())
         return 0
 
-    try:
-        resultado = probar_modelo(modelo)
-    except Exception as e:  # noqa: BLE001
-        resultado = {"modelo": modelo, "fecha": time.strftime("%Y-%m-%d"), "error": str(e)[:300]}
+    resultados = []
+    for modelo in pendientes[:3] if "--todos" not in flags else pendientes:
+        r = probar(host, modelo)
+        # limpieza: el disco del Dell es oro — se borra lo descargado aqui
+        if es_host_dell(host) and not r.get("error"):
+            subprocess.run([OLLAMA_BIN, "rm", modelo], capture_output=True, timeout=120)
+        resultados.append(r)
+        print(
+            f"    {'✗ ' + r.get('error', '')[:80] if r.get('error') else '✓ ' + str(r.get('tok_s')) + ' tok/s, ' + str(r.get('latencia_s')) + 's'}"
+        )
 
-    # limpieza: el disco del Dell es oro
-    subprocess.run([OLLAMA, "rm", modelo], capture_output=True, timeout=120)
+    guardar(resultados)
+    tabla = tabla_comparativa()
 
-    historial["modelos"][modelo] = resultado
-    # poda
-    ordenados = sorted(
-        historial["modelos"].items(), key=lambda kv: kv[1].get("fecha", ""), reverse=True
-    )
-    historial["modelos"] = dict(ordenados[:LIMITE_HISTORIAL])
-    HISTORIAL.parent.mkdir(parents=True, exist_ok=True)
-    HISTORIAL.write_text(json.dumps(historial, ensure_ascii=False, indent=1), encoding="utf-8")
-
-    if resultado.get("error"):
-        texto = f"🏋️ Radar de modelos — {modelo} FALLÓ\n{resultado['error'][:300]}"
+    fallos = [r for r in resultados if r.get("error")]
+    if fallos and len(fallos) == len(resultados):
+        texto = "🏋️ Radar de modelos — FALLÓ la prueba:\n" + "\n".join(
+            f"• {r['modelo']}: {r.get('error', '')[:200]}" for r in fallos
+        )
         print(texto)
-        comun.enviar_aviso(texto)
-        return 1
+        return 0 if comun.enviar_aviso(texto) else 1
 
+    mejor = None
+    for r in resultados:
+        if not r.get("error") and (mejor is None or r.get("tok_s", 0) > mejor.get("tok_s", 0)):
+            mejor = r
     texto = (
-        f"🏋️ Radar de modelos — {modelo}\n"
-        f"· carga {resultado.get('carga_s')}s · {resultado.get('tok_s')} tok/s · "
-        f"RAM pico ~{resultado.get('ram_pico_estimada_gb')} GB\n"
-        f"· primeras palabras: {resultado.get('primeras_palabras')}\n\n"
-        "🧪 Calidad (tú juzgas):\n"
-        + "\n".join(f"  {i + 1}. {r}" for i, r in enumerate(resultado.get("canarios", [])))
+        f"🏋️ Radar de modelos — {datetime_str()}\n"
+        f"Host: {host}\n\n"
+        f"{'Modelo':22} {'tok/s':>7} {'lat':>6}\n"
+        + "\n".join(
+            f"{r['modelo']:22} {r.get('tok_s', 0):7.1f} {r.get('latencia_s', '?')!s:>5}s"
+            + ("" if not r.get("error") else f"  ✗ {r.get('error', '')[:60]}")
+            for r in resultados
+        )
+        + "\n\n📊 Histórico (mejores por host):\n"
+        + tabla
     )
+    if mejor:
+        texto += (
+            f"\n\n🏆 Mejor de esta pasada: {mejor['modelo']} "
+            f"({mejor.get('tok_s')} tok/s, {mejor.get('latencia_s')}s)"
+        )
+        canarios = mejor.get("canarios") or []
+        if canarios:
+            texto += "\n\n🧪 Calidad (tú juzgas):\n" + "\n".join(
+                f"  {i + 1}. {c}" for i, c in enumerate(canarios)
+            )
     print(texto)
     return 0 if comun.enviar_aviso(texto) else 1
+
+
+def datetime_str() -> str:
+    from datetime import datetime
+
+    return datetime.now().strftime("%d-%b %H:%M")
 
 
 if __name__ == "__main__":

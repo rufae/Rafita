@@ -1,0 +1,7 @@
+# Candidatos para TU caso (Dell CPU31GB · torre GPU12GB).
+# El radar los baja, mide (tok/s, latencia, RAM) y juzga la calidad
+# con3 canarios. Uno por linea; # para comentar.
+gpt-oss:20b
+gemma4:12b
+qwen4:35b-a3b
+qwen3.5:14b
