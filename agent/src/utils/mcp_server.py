@@ -30,7 +30,9 @@ _mcp = FastMCP(
     "Rafita AVP",
     transport_security=TransportSecuritySettings(
         enable_dns_rebinding_protection=True,
-        allowed_hosts=["127.0.0.1:*", "localhost:*"],
+        #172.28.0.2 = rafita-agent-core (IP fija): Nod se conecta desde
+        # su contenedor en rafita-network (auditoria2026-12).
+        allowed_hosts=["127.0.0.1:*", "localhost:*", "172.28.0.2:*"],
         allowed_origins=[],
     ),
 )

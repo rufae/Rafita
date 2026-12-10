@@ -51,7 +51,10 @@ services:
     hostname: rafita
     restart: unless-stopped
     networks:
-      - rafita-net
+      rafita-net:
+        # IP fija: Nod la usa como endpoint del MCP (allowed_hosts del
+        # servidor anti-rebinding la acepta — auditoria2026-12).
+        ipv4_address: 172.28.0.2
     ports:
       # El puerto del gateway en cada host se decide en su overlay
       # (p. ej. deploy/hp/docker-compose.hp.yml lo publica en 8010 porque
