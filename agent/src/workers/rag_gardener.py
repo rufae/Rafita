@@ -37,6 +37,7 @@ import argparse
 import asyncio
 import logging
 import os
+import re
 import shutil
 import sys
 from datetime import datetime, timedelta
@@ -80,6 +81,27 @@ def _coseno(a: list[float], b: list[float]) -> float:
     if na == 0 or nb == 0:
         return 0.0
     return float(punto / (na * nb))
+
+
+_FECHA_RE = re.compile(r"(20\d{2}-\d{2}-\d{2})|(20\d{2}\d{2}\d{2})")
+
+
+def _motivo_serie(cl: dict[str, Any]) -> str | None:
+    """¿El cluster es una serie temporal en vez de duplicados?
+
+    Dos señales: demasiadas notas, o nombres con FECHAS DISTINTAS
+    (diarios/briefings/reports de dias distintos: registros distintos
+    aunque el texto se parezca por la plantilla).
+    """
+    if len(cl["notas"]) > MAX_CLUSTER_NOTAS:
+        return "demasiadas notas"
+    fechas = set()
+    for nota in cl["notas"]:
+        for m in _FECHA_RE.finditer(Path(nota).name):
+            fechas.add(m.group(1) or m.group(2))
+    if len(fechas) >= 2:
+        return "fechas distintas en los nombres"
+    return None
 
 
 def _frontmatter(ruta: Path) -> dict[str, Any]:
@@ -329,11 +351,17 @@ class RagGardener:
             return {"ok": False, "motivo": f"vector DB: {e}"}
 
         clusteres = self._clusteres(datos)
-        # Duplicados REALES son2-6 notas; cluSTERES grandes son series
-        # temporales (Radar IA diario, Briefings) con estructura similar.
-        # Esas nunca se fusionan: solo se reportan.
-        fusionables = [c for c in clusteres if len(c["notas"]) <= MAX_CLUSTER_NOTAS]
-        series = [c for c in clusteres if len(c["notas"]) > MAX_CLUSTER_NOTAS]
+        # Duplicados REALES: pocas notas y sin fechas distintas en el
+        # nombre. Series temporales (Radar IA, diarios, Briefings) nunca
+        # se fusionan: solo se reportan.
+        fusionables: list[dict[str, Any]] = []
+        series: list[tuple[dict[str, Any], str]] = []
+        for c in clusteres:
+            motivo = _motivo_serie(c)
+            if motivo:
+                series.append((c, motivo))
+            else:
+                fusionables.append(c)
         resumen: dict[str, Any] = {
             "ok": True,
             "dry_run": dry_run,
@@ -344,9 +372,9 @@ class RagGardener:
             "fallos": [],
             "detalle": [],
         }
-        for serie in series:
+        for serie, motivo in series:
             resumen["detalle"].append(
-                f"[serie] {len(serie['notas'])} notas NO fusionadas "
+                f"[serie·{motivo}] {len(serie['notas'])} notas NO fusionadas "
                 f"(sim {serie['similitud']}): "
                 + ", ".join(Path(n).name for n in serie["notas"][:3])
                 + "…"

@@ -376,7 +376,7 @@ async def test_series_temporales_no_se_fusionan(tmp_path, monkeypatch):
     assert resumen["fusionalas"] == 0
     assert resumen["series_omitidas"] == 1
     assert llamado["fusion"] is False
-    assert any("[serie]" in d for d in resumen["detalle"])
+    assert any("[serie" in d for d in resumen["detalle"])
     # el resumen lo comunica
     assert "series temporales omitidas" in g.texto_resumen(resumen)
 
@@ -424,3 +424,31 @@ async def test_cluster_pequeno_si_se_fusiona(tmp_path, monkeypatch):
     assert resumen["fusionalas"] == 1
     assert resumen["series_omitidas"] == 0
     assert aplicados == ["Captura 1651.md"]
+
+
+def test_motivo_serie_por_fechas_distintas():
+    """Diarios con fechas distintas NO son duplicados (guard de fechas)."""
+    from src.workers.rag_gardener import _motivo_serie
+
+    diarios = {
+        "notas": ["2026-09-26.md", "2026-09-27.md", "2026-10-19.md"],
+        "similitud": 0.94,
+    }
+    assert _motivo_serie(diarios) == "fechas distintas en los nombres"
+
+    # misma fecha (capturas duplicadas del mismo dia): SÍ fusionable
+    capturas = {
+        "notas": ["Captura 2026-10-05 1651.md", "Captura 2026-10-05 1653.md"],
+        "similitud": 0.97,
+    }
+    assert _motivo_serie(capturas) is None
+
+    # sin fechas en el nombre: fusionable
+    sin_fecha = {"notas": ["Contrato.md", "Contrato (copia).md"], "similitud": 0.9}
+    assert _motivo_serie(sin_fecha) is None
+
+    # demasiadas notas aunque tengan la misma fecha
+    grande = {"notas": ["Radar IA 2026-10-01.md"] * 7, "similitud": 0.99}
+    # (lista de rutas repetidas: el tamano dispara el primer guard)
+    grande = {"notas": [f"Radar {i}.md" for i in range(7)], "similitud": 0.99}
+    assert _motivo_serie(grande) == "demasiadas notas"
