@@ -27,6 +27,8 @@ Entorno:
     RAG_GARDENER_SIM_THRESHOLD default0.88
     RAG_GARDENER_MAX_MERGES    default3   (protege CPU si GPU apagada)
     RAG_GARDENER_AGE_DAYS      default90  (notas sin uso desde hace X dias)
+    RAG_GARDENER_MAX_CLUSTER   default6   (>= notas en un cluster = serie
+                                            temporal, NO se fusiona)
 """
 
 from __future__ import annotations
@@ -49,6 +51,9 @@ HABILITADO = os.environ.get("RAG_GARDENER_ENABLED", "true").lower() != "false"
 UMBRAL_Coseno = float(os.environ.get("RAG_GARDENER_SIM_THRESHOLD", "0.88"))
 MAX_MERGES_DEFECTO = int(os.environ.get("RAG_GARDENER_MAX_MERGES", "3"))
 EDAD_DIAS = int(os.environ.get("RAG_GARDENER_AGE_DAYS", "90"))
+# Un cluster con MAS notas que esto es una SERIE temporal (Radar IA
+# diario, Briefings...), no duplicados: fusionarla destruiria el archivo.
+MAX_CLUSTER_NOTAS = int(os.environ.get("RAG_GARDENER_MAX_CLUSTER", "6"))
 
 ARCHIVO_DIR = "_archive/rag_compacted"
 
@@ -324,16 +329,29 @@ class RagGardener:
             return {"ok": False, "motivo": f"vector DB: {e}"}
 
         clusteres = self._clusteres(datos)
+        # Duplicados REALES son2-6 notas; cluSTERES grandes son series
+        # temporales (Radar IA diario, Briefings) con estructura similar.
+        # Esas nunca se fusionan: solo se reportan.
+        fusionables = [c for c in clusteres if len(c["notas"]) <= MAX_CLUSTER_NOTAS]
+        series = [c for c in clusteres if len(c["notas"]) > MAX_CLUSTER_NOTAS]
         resumen: dict[str, Any] = {
             "ok": True,
             "dry_run": dry_run,
             "chunks_total": len(datos.get("ids") or []),
             "clusteres": len(clusteres),
+            "series_omitidas": len(series),
             "fusionalas": 0,
             "fallos": [],
             "detalle": [],
         }
-        for cl in clusteres[:limite]:
+        for serie in series:
+            resumen["detalle"].append(
+                f"[serie] {len(serie['notas'])} notas NO fusionadas "
+                f"(sim {serie['similitud']}): "
+                + ", ".join(Path(n).name for n in serie["notas"][:3])
+                + "…"
+            )
+        for cl in fusionables[:limite]:
             if dry_run:
                 # dry-run NO toca el modelo ni el vault: solo reporta el plan
                 resumen["detalle"].append(
@@ -370,6 +388,10 @@ class RagGardener:
             f"(de {resumen['clusteres']} clústeres, {resumen['chunks_total']} chunks)"
         ]
         lineas += [f"  • {d}" for d in resumen["detalle"][:6]]
+        if resumen.get("series_omitidas"):
+            lineas.append(
+                f"  ↷ {resumen['series_omitidas']} series temporales omitidas (no son duplicados)"
+            )
         if resumen["fallos"]:
             lineas.append("  ⚠ " + "; ".join(resumen["fallos"][:3]))
         if not resumen["detalle"] and not resumen["fallos"]:

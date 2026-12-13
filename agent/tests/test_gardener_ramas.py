@@ -332,3 +332,95 @@ def test_frontmatter_roto_o_inexistente(tmp_path):
     plano = tmp_path / "plano.md"
     plano.write_text("---\ntitle: x\ntags: simple\n---\n# c", encoding="utf-8")
     assert _frontmatter(plano)["tags"] == ["simple"]
+
+
+# ── guard de series temporales (nunca fusionar) ────────────────────────
+
+
+async def test_series_temporales_no_se_fusionan(tmp_path, monkeypatch):
+    """Un clúster de70 notas diarias es una serie, no duplicados."""
+    from src.workers.rag_gardener import RagGardener
+
+    g = RagGardener()
+    monkeypatch.setattr(g, "vault", tmp_path)
+
+    # serie de30 notas diarias (todas muy similares entre sí)
+    n = 30
+    datos = {
+        "ids": [f"n{i}" for i in range(n)],
+        "embeddings": [[1.0, 0.0] for _ in range(n)],
+        "metadatas": [
+            {
+                "note_path": f"Radar IA 2026-10-{i + 1:02d}.md",
+                "indexed_at": "2026-01-01T00:00:00",
+            }
+            for i in range(n)
+        ],
+        "documents": ["x"] * n,
+    }
+
+    async def chunks_ok():
+        return datos
+
+    llamado = {"fusion": False}
+
+    async def fusion_nunca(cl):
+        llamado["fusion"] = True
+        raise AssertionError("no debe fusionar series")
+
+    monkeypatch.setattr(g, "_chunks", chunks_ok)
+    monkeypatch.setattr(g, "_fusionar", fusion_nunca)
+
+    resumen = await g.run(dry_run=False, max_merges=3)
+    assert resumen["ok"] is True
+    assert resumen["fusionalas"] == 0
+    assert resumen["series_omitidas"] == 1
+    assert llamado["fusion"] is False
+    assert any("[serie]" in d for d in resumen["detalle"])
+    # el resumen lo comunica
+    assert "series temporales omitidas" in g.texto_resumen(resumen)
+
+
+async def test_cluster_pequeno_si_se_fusiona(tmp_path, monkeypatch):
+    """Un clúster de2-3 notas (duplicado real) SÍ entra en la cola."""
+    from src.workers.rag_gardener import RagGardener
+
+    g = RagGardener()
+    monkeypatch.setattr(g, "vault", tmp_path)
+
+    datos = {
+        "ids": ["a", "b"],
+        "embeddings": [[1.0, 0.0], [1.0, 0.0]],
+        "metadatas": [
+            {"note_path": "Captura 1651.md", "indexed_at": "2026-01-01T00:00:00"},
+            {"note_path": "Captura 1653.md", "indexed_at": "2026-01-01T00:00:00"},
+        ],
+        "documents": ["x", "y"],
+    }
+
+    async def chunks_ok():
+        return datos
+
+    async def fusion_ok(cl):
+        return {
+            "ok": True,
+            "principal": "Captura 1651.md",
+            "originales": ["Captura 1651.md", "Captura 1653.md"],
+            "front": {"tags": []},
+            "cuerpo": "# c",
+            "destino": tmp_path / "Captura 1651.md",
+        }
+
+    aplicados = []
+
+    async def aplicar_ok(r):
+        aplicados.append(r["principal"])
+
+    monkeypatch.setattr(g, "_chunks", chunks_ok)
+    monkeypatch.setattr(g, "_fusionar", fusion_ok)
+    monkeypatch.setattr(g, "_aplicar", aplicar_ok)
+
+    resumen = await g.run(dry_run=False)
+    assert resumen["fusionalas"] == 1
+    assert resumen["series_omitidas"] == 0
+    assert aplicados == ["Captura 1651.md"]
