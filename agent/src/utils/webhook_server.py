@@ -504,6 +504,32 @@ async def list_connectors(request: Request):
     return {"connectors": connector.list_connectors()}
 
 
+@app.post("/router/generate")
+async def router_generate(request: Request):
+    """Proxy opcional del Semantic Router (ROUTER_ENABLED).
+
+    POST {prompt, tier?, max_tokens?} con X-Webhook-Token ->
+    {content, tier, host, model, trace}. Util para n8n u otros
+    servicios que quieran el enrutado rapido/pesado sin importar
+    el cliente del agente.
+    """
+    import os as _os
+
+    if _os.environ.get("ROUTER_ENABLED", "false").lower() != "true":
+        raise HTTPException(status_code=404, detail="Router no habilitado")
+    _check_webhook_token(request)
+    body = await request.json()
+    from src.router import router as _router
+
+    resultado = await _router.generate(
+        prompt=str(body.get("prompt", "")),
+        tier=str(body.get("tier", "auto")),
+        max_tokens=body.get("max_tokens"),
+        worker=str(body.get("worker", "router-api")),
+    )
+    return JSONResponse(content=resultado)
+
+
 @app.post("/webhook/{source}")
 async def receive_webhook(source: str, request: Request):
     body = await request.body()
@@ -516,6 +542,18 @@ async def receive_webhook(source: str, request: Request):
         payload = {"raw": body.decode("utf-8", errors="replace")}
 
     text = payload.get("message", payload.get("text", payload.get("raw", "")))
+    # Escudo anti-prompt-injection (input_guard): el webhook es una
+    # entrada EXTERNA. Si risk_score >= umbral se bloquea el payload
+    # (fail-closed) y se avisa via avisos.py.
+    from src.security.input_guard import proteger as _proteger
+
+    protegido = _proteger(str(text or ""), origen=f"webhook:{source}")
+    if protegido["tainted"]:
+        return JSONResponse(
+            status_code=400,
+            content={"detail": "payload bloqueado por input_guard (riesgo de inyeccion)"},
+        )
+    text = protegido["texto"]
     chat_id = payload.get("chat_id")
 
     if not chat_id:

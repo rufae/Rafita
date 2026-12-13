@@ -27,6 +27,7 @@ Todo avisa por Telegram del usuario. Repos: rufae/Rafita (código) con
 | `errores-agente.py` | viernes 18:30 | Logs de errores de la semana de Rafita agrupados + acción de arreglo con IA |
 | `release-train.py` | viernes 17:00 | Commits desde el último tag → propuesta de release con changelog IA (`--publicar` crea tag por SSH) |
 | `git-mirror.sh` | jueves 04:30 | Espejo `--mirror` de los11 repos en `~/git-mirror` (backup de código) |
+| `rag-gardener.sh` | domingo 20:00 | Jardinero vectorial: fusiona duplicados (coseno ≥0.88) en nota canónica, archiva en `_archive/rag_compacted/` (sin borrado destructivo) y reindexa; `--dry-run` para solo analizar. Va ANTES de eval-rag |
 | `eval-rag.py` | domingo 21:00 |12 preguntas canario contra el RAG real: score, latencia y DRIFT vs la semana anterior |
 | `meta-auditoria.py` | día1 09:30 | Ejecuciones y alertas de cada automatización en30 días + propuestas de apagar las que nunca aportan |
 | `aviso-login.sh` | cada login SSH | Quién, desde qué IP y cuándo (instalado en /etc/profile.d) |

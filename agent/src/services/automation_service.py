@@ -719,6 +719,14 @@ async def build_briefing() -> dict[str, Any]:
     radar_ia = _radar_ia_hoy()
     if radar_ia:
         raw = "%s\n\nNOVEDADES DE IA DEL RADAR:\n%s" % (raw, radar_ia)
+
+    # Escudo anti-prompt-injection: correo, agenda y radar son datos
+    # EXTERNOS. Se sanea y se delimitan con <untrusted_data> (nonce
+    # por ejecucion) + politica anti-indirect-injection.
+    from src.security.input_guard import proteger as _proteger
+
+    protegido = _proteger(raw, origen="briefing:correo-agenda-radar")
+    raw = protegido["envuelto"]
     avisos_noche = _avisos_noche()
     if avisos_noche:
         raw = (

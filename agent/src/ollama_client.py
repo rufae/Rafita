@@ -7,7 +7,6 @@ from typing import Any, TypeVar
 
 import httpx
 from openai import APIConnectionError, APIError, APITimeoutError, AsyncOpenAI, RateLimitError
-from openai.types.chat import ChatCompletion
 
 from src.config import settings
 from src.logger import logger
@@ -574,20 +573,43 @@ class OllamaClient:
         return extra
 
     async def _chat_sync(self, params: dict[str, Any]) -> str:
-        response: ChatCompletion = await self._create_completion(
-            **params,
-            extra_body=self._ollama_extra_body(2048),
+        # Observabilidad LLMOps (telemetry.py): la llamada va en streaming
+        # INTERNO para medir TTFT real; al caller se le devuelve la
+        # respuesta integra (sin cambios de comportamiento).
+        from src.telemetry import chat_con_ttft
+
+        async def _create(**kw):
+            # chat_con_ttft puede traer extra_body=None: no duplicar
+            if kw.get("extra_body") is None:
+                kw["extra_body"] = self._ollama_extra_body(2048)
+            return await self._create_completion(**kw)
+
+        host_etiqueta = "gpu_tower" if self._active_backend == "gpu" else "dell_cpu"
+        content, trace = await chat_con_ttft(
+            create_fn=_create,
+            params=params,
+            worker_name="ollama_chat",
+            host=host_etiqueta,
+            model=str(params.get("model") or self.model),
         )
-        content = response.choices[0].message.content or ""
-        usage = getattr(response, "usage", None)
-        if usage:
-            logger.debug(
-                "Ollama usage: prompt=%d completion=%d total=%d",
-                usage.prompt_tokens,
-                usage.completion_tokens,
-                usage.total_tokens,
+        if trace.get("status") != "ok":
+            logger.debug("Ollama trace: status=%s", trace.get("status"))
+        # la metrica agregada existente sigue alimentandose
+        try:
+            from types import SimpleNamespace
+
+            record_llm_usage(
+                SimpleNamespace(
+                    usage=SimpleNamespace(
+                        prompt_tokens=trace.get("prompt_tokens", 0),
+                        completion_tokens=trace.get("completion_tokens", 0),
+                        total_tokens=trace.get("prompt_tokens", 0)
+                        + trace.get("completion_tokens", 0),
+                    )
+                )
             )
-        record_llm_usage(response)
+        except Exception:  # noqa: BLE001
+            logger.debug("record_llm_usage no disponible para la traza")
         return content
 
     async def _chat_stream(self, params: dict[str, Any]) -> str:

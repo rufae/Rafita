@@ -478,7 +478,11 @@ async def test_chat_sync_path(monkeypatch):
         [{"role": "user", "content": "hola"}], temperature=0.2, max_tokens=32
     )
     assert result == "respuesta"
-    assert captured["stream"] is False
+    # Observabilidad: la llamada va en streaming INTERNO para medir TTFT
+    # (telemetry.chat_con_ttft) y al caller se le devuelve la respuesta
+    # integra igual que antes.
+    assert captured["stream"] is True
+    assert captured.get("stream_options", {}).get("include_usage") is True
     assert captured["temperature"] == 0.2
     assert captured["max_tokens"] == 32
     assert captured["extra_body"]["options"]["num_ctx"] == 2048

@@ -23,6 +23,7 @@ modelos y tu día a día. Versionadas aquí; en el Dell viven en
 |---|--------|--------|----------|
 | 1i | `radar-modelos.py` | lunes 07:15 | Descarga el modelo nuevo del catálogo, lo mide en TU hardware (tok/s, RAM, latencia) +3 canarios de calidad → Telegram. Lo borra después |
 | 2i | `eval-rag.py` | domingo 21:00 | 12 preguntas canario contra el RAG real: score, latencia y DRIFT vs la semana anterior. Detecta regresiones silenciosas de recuperación |
+| 2j | `rag-gardener.sh` | domingo 20:00 | Jardinero vectorial: detecta notas duplicadas (coseno ≥0.88) y obsoletas, las fusiona en una nota canónica con IA (`--dry-run` para solo analizar), archiva en `_archive/rag_compacted/` (nunca borra) y reindexa. Corre ANTES del eval para que mida un RAG limpio |
 | 3i | `smoke-rafita.py` | diario 07:45 | ¿Rafita está competente hoy? `/ready` + chat end-to-end real + TTS. Avisa sólo si falla (`--ok` para el resumen verde) |
 | 10 | `radar-ia.py` | diario 07:30 | Novedades de IA de TODO tipo con foco en **tool calls**: HN, arXiv, RSS (OpenAI, HF, Simon Willison, LangChain, Google) + releases → resumen "por qué te importa" con IA local |
 
