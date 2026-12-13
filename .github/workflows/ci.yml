@@ -83,12 +83,20 @@ jobs:
       # versión corregida a 2026-09-26). La invariante "solo modo embebido"
       # está verificada por agent/tests/test_chromadb_embedded_only.py.
       # Ver docs/SECURITY.md -> "Dependencias con avisos aceptados (ChromaDB)".
+      # Los 4 de orjson (PYSEC-2026-4403..4406) se aceptan igual: transitive
+      # vía chromadb, Chroma embebido mono-usuario, y SIN versión corregida
+      # (afecta hasta la última publicada; revisado 2026-12-13).
+      # Ver docs/SECURITY.md -> "Dependencias con avisos aceptados (orjson)".
       - name: Dependency vulnerability scan
         run: |
           pip-audit -r agent/requirements.txt \
             --ignore-vuln PYSEC-2026-3813 \
             --ignore-vuln PYSEC-2026-3814 \
-            --ignore-vuln PYSEC-2026-3815
+            --ignore-vuln PYSEC-2026-3815 \
+            --ignore-vuln PYSEC-2026-4403 \
+            --ignore-vuln PYSEC-2026-4404 \
+            --ignore-vuln PYSEC-2026-4405 \
+            --ignore-vuln PYSEC-2026-4406
       - name: Run Gitleaks
         # v3: migracion a Node 24 (v2 quedo obsoleto tras el 16-sep-2026).
         uses: gitleaks/gitleaks-action@v3

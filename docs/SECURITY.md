@@ -223,6 +223,41 @@ usa). Los embeddings los genera Ollama y se pasan como vectores.
   versión sin los avisos. Al publicarse una versión corregida, actualizar
   `agent/requirements.txt` y quitar los ignores.
 
+### Dependencias con avisos aceptados (orjson)
+
+**Fecha de revisión: 2026-12-13**. Estado: **sin parche disponible upstream**
+(`orjson` `3.13.0` es la última versión publicada y sigue dentro del rango
+afectado de los cuatro avisos; no existe versión corregida a esta fecha).
+
+`orjson` es **transitive vía `chromadb` 0.5.0** (`chromadb` lo exige para
+serializar metadatos/JSON internos); no se invoca directamente desde el código
+de Rafita:
+
+| Aviso | CVE | Descripción | Superficie en Rafita |
+|---|---|---|---|
+| PYSEC-2026-4403 | CVE-2026-111182 | Colisión de hash en `orjson.loads()` puede sustituir una clave por otra | Sustitución de claves solo relevante en metadatos con decisiones de auth/multi-tenant (no aplica: embebido, mono-usuario) |
+| PYSEC-2026-4404 | CVE-2026-111186 | Heap buffer overflow en `orjson.dumps()` al serializar strings seguidos de números | Requiere cadena de explotación de memoria muy sofisticada sobre contenido local ya saneado |
+| PYSEC-2026-4405 | CVE-2026-111189 | Use-after-free en `orjson.loads()` al decodificar un `memoryview` liberado | Ruta interna de Chroma; no hay `memoryview` controlado por el usuario en la API embebida |
+| PYSEC-2026-4406 | CVE-2026-120506 | Heap buffer overflow en `orjson.dumps()` al cerrar arrays anidados | Los metadatos de Chroma son planos (strings/números); sin arrays anidados controlados externamente |
+
+**Por qué se aceptan:** (1) **no hay versión corregida** — bajar de versión
+no ayuda, el rango afectado llega desde versiones antiguas hasta la última;
+(2) Rafita usa `chromadb.PersistentClient` **embebido**, mono-usuario, sin
+servidor HTTP, sin tenants y sin decisiones de autorización basadas en
+claves JSON; (3) los datos que llegan a Chroma pasan antes por saneado
+(`input_guard` en las entradas externas) y provienen del vault local.
+
+**Mitigaciones vigentes:**
+- Nunca levantar Chroma en modo servidor ni exponer un puerto de Chroma
+  (invariante: `agent/tests/test_chromadb_embedded_only.py`).
+- Entradas externas saneadas y delimitadas por `src/security/input_guard.py`
+  antes de llegar al pipeline de ingestión/RAG.
+- El CI ignora exactamente esos cuatro IDs (`--ignore-vuln` en el job
+  Security); cualquier aviso nuevo rompe el build.
+- **Acción al publicar fix:** cuando `orjson` publique versión corregida,
+  subir el pin en la resolución de `agent/requirements.txt` (o actualizar
+  `chromadb` si arrastra ya la versión fija) y quitar los cuatro ignores.
+
 ### Verificación de cifrado Fernet
 - Test dedicado: `agent/tests/test_fernet.py` (4 tests: roundtrip, clave inválida,
   multi-valor con UTF-8, token manipulado). Se ejecuta en CI para verificar
