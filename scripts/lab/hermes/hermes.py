@@ -73,6 +73,14 @@ HOME = Path.home()
 LOGS = HOME / "lab-logs"
 
 # Scripts que Hermes PUEDE ejecutar (lista blanca cerrada).
+# Señales silenciadas a propósito (regex): problemas CONOCIDOS y aceptados
+# temporalmente, para no repetir el mismo aviso cada media hora.
+# mnt-backup.mount: USB de backup pendiente de limpieza (dic-2026) — el
+# usuario ya lo sabe y lo conectará cuando lo tenga limpio.
+SILENCIADAS = [
+    r for r in os.environ.get("HERMES_SILENCIADAS", r"mnt-backup\.mount").split(";") if r.strip()
+]
+
 SCRIPTS_PERMITIDOS = {
     "eg2-watchdog": HOME / "eg2" / "watchdog.sh",
     "disk-cleanup": LAB / "disk-cleanup.sh",
@@ -166,13 +174,24 @@ def senales_docker() -> list[Senal]:
         nombre, estado = linea.split("|", 1)
         bajo = estado.lower()
         if "restarting" in bajo:
+            # los logs dicen POR QUÉ se cae (p.ej. Permission denied)
+            code_logs, logs = _run(["docker", "logs", "--tail", "25", nombre], timeout=20)
+            ultima = ""
+            for ln in reversed(logs.splitlines()):
+                if ln.strip():
+                    ultima = ln.strip()[-120:]
+                    break
+            contexto = {"nombre": nombre}
+            ruta = _ruta_mount_rota(nombre)
+            if ruta:
+                contexto["ruta_mount"] = ruta
             out.append(
                 Senal(
                     f"docker_restart_loop:{nombre}",
                     f"{nombre} en bucle de reinicio",
                     "docker",
-                    estado,
-                    contexto={"nombre": nombre},
+                    f"{estado} · última línea de log: {ultima}",
+                    contexto=contexto,
                 )
             )
         elif "exited" in bajo or "dead" in bajo:
@@ -350,13 +369,28 @@ def senales_prometheus() -> list[Senal]:
             continue
         labels = alerta.get("labels") or {}
         ann = alerta.get("annotations") or {}
+        resumen = ann.get("resumen") or labels.get("alertname", "alerta")
+        nombre = labels.get("name") or ""
+        # las alertas de contenedores se CONVIERTEN en la misma señal que
+        # produce la inspección directa de docker (para que el mismo plan
+        # de reparación las cubra)…
+        if "restart-loop" in resumen and nombre:
+            tipo = f"docker_restart_loop:{nombre}"
+            contexto = {"nombre": nombre}
+        elif "está parado" in resumen and nombre:
+            tipo = f"docker_parado:{nombre}"
+            contexto = {"nombre": nombre}
+        else:
+            tipo = f"prometheus:{labels.get('alertname', '?')}"
+            contexto = {}
         out.append(
             Senal(
-                f"prometheus:{labels.get('alertname', '?')}",
-                ann.get("resumen") or labels.get("alertname", "alerta"),
+                tipo,
+                resumen,
                 "prometheus",
                 str(labels),
                 severidad=labels.get("severidad", "aviso"),
+                contexto=contexto,
             )
         )
     return out
@@ -371,12 +405,21 @@ def accion_docker_restart(nombre: str, auto: bool) -> dict:
     code, salida = _run(["docker", "restart", nombre], timeout=90)
     if code != 0:
         return {"estado": "fallo", "como": f"docker restart {nombre}", "error": salida[-150:]}
-    code, salida = _run(["docker", "ps", "--filter", f"name={nombre}", "--format", "{{.Status}}"])
-    ok = "Up" in salida and "Restarting" not in salida
+    # verificación HONESTA: si vuelve a caerse en los primeros segundos
+    # (restart-loop real), "Up" instantáneo no cuenta.
+    import time as _time
+
+    _time.sleep(15)
+    code, salida = _run(
+        ["docker", "ps", "-a", "--filter", f"name={nombre}", "--format", "{{.Status}}"]
+    )
+    estado = salida.strip()
+    ok = estado.startswith("Up") and "Restarting" not in estado
     return {
         "estado": "ok" if ok else "fallo",
         "como": f"docker restart {nombre}",
-        "verificacion": salida.strip()[:80],
+        "verificacion": estado[:80] if ok else "",
+        "error": "" if ok else f"sigue sin estar sano tras15 s: {estado[:100]}",
     }
 
 
@@ -386,10 +429,19 @@ def accion_fix_permisos(ruta: str, owner: str, auto: bool) -> dict:
         return {"estado": "plan", "como": como}
     code, salida = _run(
         [
-            "docker", "run", "--rm", "--user", "0",
-            "-v", f"{ruta}:/fix",
-            "--entrypoint", "chown",
-            "python:3.12-alpine", "-R", owner, "/fix",
+            "docker",
+            "run",
+            "--rm",
+            "--user",
+            "0",
+            "-v",
+            f"{ruta}:/fix",
+            "--entrypoint",
+            "chown",
+            "python:3.12-alpine",
+            "-R",
+            owner,
+            "/fix",
         ],
         timeout=120,
     )
@@ -437,7 +489,9 @@ def plan_de_accion(senal: Senal, auto: bool) -> dict | None:
 
     if senal.tipo.startswith("docker_restart_loop:"):
         nombre = senal.contexto["nombre"]
-        if re.search(r"Permission denied|PermissionError|EACCES", t):
+        if re.search(r"Permission denied|PermissionError|EACCES", t) or senal.contexto.get(
+            "ruta_mount"
+        ):
             # patrón visto en dic-2026: bind-mount con owner incorrecto
             ruta = _ruta_mount_rota(nombre)
             if ruta:
@@ -448,15 +502,27 @@ def plan_de_accion(senal: Senal, auto: bool) -> dict | None:
                     "acciones": [r1, r2],
                     "estado": r2["estado"],
                 }
-        return {"descripcion": f"restart de {nombre}", "acciones": [accion_docker_restart(nombre, auto)], "estado": "ok"}
+        return {
+            "descripcion": f"restart de {nombre}",
+            "acciones": [accion_docker_restart(nombre, auto)],
+            "estado": "ok",
+        }
 
     if senal.tipo.startswith("docker_parado:"):
         nombre = senal.contexto["nombre"]
-        return {"descripcion": f"arrancar {nombre}", "acciones": [accion_docker_restart(nombre, auto)], "estado": "ok"}
+        return {
+            "descripcion": f"arrancar {nombre}",
+            "acciones": [accion_docker_restart(nombre, auto)],
+            "estado": "ok",
+        }
 
     if senal.tipo.startswith("docker_unhealthy:"):
         nombre = senal.contexto["nombre"]
-        return {"descripcion": f"restart de {nombre}", "acciones": [accion_docker_restart(nombre, auto)], "estado": "ok"}
+        return {
+            "descripcion": f"restart de {nombre}",
+            "acciones": [accion_docker_restart(nombre, auto)],
+            "estado": "ok",
+        }
 
     if senal.tipo == "servicio_caido:eg2-embeddings":
         return {
@@ -486,7 +552,13 @@ def plan_de_accion(senal: Senal, auto: bool) -> dict | None:
 def _ruta_mount_rota(nombre: str) -> str | None:
     """Si el contenedor tiene un bind-mount con permisos raros, devuelve la ruta."""
     code, salida = _run(
-        ["docker", "inspect", "--format", "{{range .Mounts}}{{.Source}}|{{.Destination}}\n{{end}}", nombre]
+        [
+            "docker",
+            "inspect",
+            "--format",
+            "{{range .Mounts}}{{.Source}}|{{.Destination}}\n{{end}}",
+            nombre,
+        ]
     )
     if code != 0:
         return None
@@ -556,11 +628,66 @@ def estudiar_llm(senal: Senal) -> dict:
         }
     m = re.search(r"\{.*\}", contenido, re.DOTALL)
     if not m:
-        return {"estudiar": True, "diagnostico": contenido[:200], "plan": "revisar a mano", "necesito_del_usuario": ""}
+        return {
+            "estudiar": True,
+            "diagnostico": contenido[:200],
+            "plan": "revisar a mano",
+            "necesito_del_usuario": "",
+        }
     try:
         return json.loads(m.group(0))
     except json.JSONDecodeError:
-        return {"estudiar": True, "diagnostico": contenido[:200], "plan": "revisar a mano", "necesito_del_usuario": ""}
+        return {
+            "estudiar": True,
+            "diagnostico": contenido[:200],
+            "plan": "revisar a mano",
+            "necesito_del_usuario": "",
+        }
+
+
+# ── visibilidad en caliente (Telegram directo por cada paso) ──────────
+
+
+def _env_telegram() -> tuple[str, str]:
+    for ruta in (REPO / ".env", Path("/home/server/proyectos/rafita/.env")):
+        try:
+            texto = ruta.read_text()
+        except OSError:
+            continue
+        token = chat = ""
+        for linea in texto.splitlines():
+            if linea.startswith("TELEGRAM_TOKEN="):
+                token = linea.split("=", 1)[1].strip().strip("\"'")
+            elif linea.startswith("RAFITA_CHAT_ID="):
+                chat = linea.split("=", 1)[1].strip().strip("\"'")
+            elif linea.startswith("ADMIN_IDS=") and not chat:
+                chat = linea.split("=", 1)[1].strip().split(",")[0].strip()
+        if token and chat:
+            return token, chat
+    return "", ""
+
+
+def avisar_directo(texto: str) -> None:
+    """Mensaje en caliente: ver qué está pasando MIENTRAS se resuelve.
+
+    Va DIRECTO a Telegram (no al buffer): es la visibilidad de la
+    reparación que se pidió expresamente.
+    """
+    import urllib.parse
+    import urllib.request
+
+    token, chat = _env_telegram()
+    if not token or not chat:
+        return
+    datos = urllib.parse.urlencode(
+        {"chat_id": chat, "text": texto[:4000], "disable_web_page_preview": "true"}
+    ).encode()
+    try:
+        urllib.request.urlopen(
+            f"https://api.telegram.org/bot{token}/sendMessage", data=datos, timeout=25
+        )
+    except Exception as e:  # noqa: BLE001
+        print(f"[hermes] aviso caliente no enviado: {e}", file=sys.stderr)
 
 
 # ── cooldown anti-flapping ─────────────────────────────────────────────
@@ -605,7 +732,9 @@ def construir_informe(resultados: list[dict], modo: str) -> str:
     ]
     for i, r in enumerate(resultados, 1):
         s = r["senal"]
-        icono = {"arreglado": "✅", "estudiado": "🔍", "necesito": "🙋", "plan": "📋"}[r["resultado"]]
+        icono = {"arreglado": "✅", "estudiado": "🔍", "necesito": "🙋", "plan": "📋"}[
+            r["resultado"]
+        ]
         lineas.append("")
         lineas.append(f"{icono} *{i}. {s.titulo}*")
         lineas.append(f"• *Qué es*: {r.get('que_es', s.detalle)[:220]}")
@@ -679,6 +808,24 @@ def main() -> int:
         except Exception as e:  # noqa: BLE001
             print(f"[hermes] recolector {recolector.__name__} falló: {e}", file=sys.stderr)
 
+    silenciadas = [
+        senal
+        for senal in señales
+        if any(re.search(p, f"{senal.tipo} {senal.titulo} {senal.detalle}") for p in SILENCIADAS)
+    ]
+    señales = [s for s in señales if s not in silenciadas]
+
+    # dedupe: la inspección directa de docker y la alerta de Prometheus son
+    # la MISMA avería — se trata una sola vez
+    vistas: set[str] = set()
+    unicas: list[Senal] = []
+    for s in señales:
+        if s.clave in vistas:
+            continue
+        vistas.add(s.clave)
+        unicas.append(s)
+    señales = unicas
+
     estado = _estado()
     resultados: list[dict] = []
     usados_llm = 0
@@ -688,15 +835,28 @@ def main() -> int:
             continue
         plan = plan_de_accion(senal, auto)
         if plan:
-            ver = next((a.get("verificacion", "") for a in plan["acciones"] if a.get("verificacion")), "")
-            fallo = next((a.get("error", "") for a in plan["acciones"] if a.get("estado") == "fallo"), "")
+            ver = next(
+                (a.get("verificacion", "") for a in plan["acciones"] if a.get("verificacion")), ""
+            )
+            fallo = next(
+                (a.get("error", "") for a in plan["acciones"] if a.get("estado") == "fallo"), ""
+            )
             if auto and plan["estado"] == "ok":
                 resultado = "arreglado"
                 estudio = "sí — reparación conocida de la lista blanca"
+                avisar_directo(
+                    f"🩺 *Hermes* — encontré: {senal.titulo}\n"
+                    f"Lo arreglo así: {plan['descripcion']}\n"
+                    f"Verificado: {ver or 'ok'}"
+                )
             elif auto:
                 resultado = "necesito"
                 estudio = "sí — intenté la reparación conocida y falló"
                 fallo = fallo or "la reparación no verificó"
+                avisar_directo(
+                    f'🙋 *Hermes* — intenté arreglar "{senal.titulo}" y falló: '
+                    f"{fallo[:150]}\nNecesito de ti: revisarlo a mano."
+                )
             else:
                 resultado = "plan"
                 estudio = "sí — reparación conocida (pendiente de --auto)"
@@ -711,7 +871,10 @@ def main() -> int:
                     "necesita": fallo,
                 }
             )
-            estado[senal.clave] = {"ultimo_intento": datetime.now().isoformat(), "estado": resultado}
+            estado[senal.clave] = {
+                "ultimo_intento": datetime.now().isoformat(),
+                "estado": resultado,
+            }
             continue
 
         # sin reparación blanca → ¿estudiar o escalar?
@@ -739,7 +902,15 @@ def main() -> int:
                         "necesita": triage.get("necesito_del_usuario") or "revisión humana",
                     }
                 )
-            estado[senal.clave] = {"ultimo_intento": datetime.now().isoformat(), "estado": "estudiado"}
+                avisar_directo(
+                    f"🙋 *Hermes* — esto no lo toco yo: {senal.titulo}\n"
+                    f"Diagnóstico: {str(triage.get('diagnostico', ''))[:180]}\n"
+                    f"Necesito de ti: {str(triage.get('necesito_del_usuario') or 'revisión humana')[:180]}"
+                )
+            estado[senal.clave] = {
+                "ultimo_intento": datetime.now().isoformat(),
+                "estado": "estudiado",
+            }
         elif senal.severidad != "info":
             resultados.append(
                 {
@@ -754,7 +925,11 @@ def main() -> int:
     _guardar_estado(estado)
 
     if not resultados:
-        print(f"[hermes] {datetime.now():%H:%M} — todo en orden ({len(señales)} sondeadas, 0 señal)")
+        extra = f", {len(silenciadas)} silenciadas" if silenciadas else ""
+        print(
+            f"[hermes] {datetime.now():%H:%M} — todo en orden "
+            f"({len(señales)} sondeadas, 0 señal{extra})"
+        )
         return 0
 
     informe = construir_informe(resultados, "auto" if auto else "dry-run")
